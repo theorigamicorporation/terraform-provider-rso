@@ -3,9 +3,9 @@
 data "rso_instance_templates" "all" {}
 
 variable "ssh_public_key" {
+  # The default is a throwaway key so the example runs as it is; replace it with your own.
   description = "Your SSH public key, e.g. the contents of ~/.ssh/id_ed25519.pub."
   type        = string
-  # A throwaway key so the example runs as it is; replace it with your own.
   default     = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ/4g7K9F/BjZeVHGb0NYYA8TloE2/4ABewdmjFxga1a tf-example"
 }
 
