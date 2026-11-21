@@ -1,6 +1,7 @@
 package provider_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -9,6 +10,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
 
 	"github.com/theorigamicorporation/terraform-provider-rso/internal/mockapi"
 	"github.com/theorigamicorporation/terraform-provider-rso/internal/provider"
@@ -203,5 +205,100 @@ func TestQuotaExceededSurfacesAsAPlanError(t *testing.T) {
 }`,
 			ExpectError: regexp.MustCompile(`QUOTA_EXCEEDED`),
 		}},
+	})
+}
+
+func TestExampleIngress(t *testing.T) {
+	api := setup(t)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories,
+		Steps: []resource.TestStep{
+			{
+				Config: example(t, "ingress"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("rso_external_service.web", "ports.0.protocol", "TCP"),
+					resource.TestCheckResourceAttr("rso_ingress_route.web", "cert_resolver", "letsencrypt-http"),
+					resource.TestCheckResourceAttr("rso_ingress_route.web", "entry_points.0", "websecure"),
+					resource.TestCheckResourceAttr("rso_ingress_route.web", "routes.0.services.0.external_service", "tf-example-web"),
+				),
+			},
+			{ResourceName: "rso_external_service.web", ImportState: true, ImportStateVerify: true},
+			{ResourceName: "rso_ingress_route.web", ImportState: true, ImportStateVerify: true},
+		},
+	})
+	if api != nil && (len(api.ExternalServices) != 0 || len(api.IngressRoutes) != 0) {
+		t.Fatalf("ingress not destroyed: %v %v", api.ExternalServices, api.IngressRoutes)
+	}
+}
+
+func TestIngressRouteWithoutTLS(t *testing.T) {
+	api := setup(t)
+	if api == nil {
+		t.Skip("mock only")
+	}
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories,
+		Steps: []resource.TestStep{{
+			Config: example(t, "ingress") + `
+resource "rso_ingress_route" "plain" {
+  name          = "plain"
+  cert_resolver = "none"
+  entry_points  = ["web"]
+  routes = [{
+    match       = "Host(` + "`plain.example.com`" + `)"
+    middlewares = ["redirect"]
+    services = [{
+      external_service = rso_external_service.web.name
+      port             = 80
+      scheme           = "http"
+    }]
+  }]
+}`,
+			Check: func(*terraform.State) error {
+				in := api.IngressRoutes["plain"]
+				if v, present := in["certResolver"]; !present || v != nil {
+					return fmt.Errorf("certResolver must be sent as an explicit null, got %v (present=%v)", v, present)
+				}
+				return nil
+			},
+		}},
+	})
+}
+
+// The API cannot delete a secret: destroy forgets it and leaves it in place.
+func TestExampleSecret(t *testing.T) {
+	api := setup(t)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories,
+		Steps: []resource.TestStep{
+			{
+				Config: example(t, "secret"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("rso_secret.app", "type", "Opaque"),
+					resource.TestCheckResourceAttr("rso_secret.app", "data.%", "2"),
+				),
+			},
+		},
+	})
+	if api != nil && len(api.Secrets["tf-example-app"]) != 2 {
+		t.Fatalf("secret keys: %v", api.Secrets)
+	}
+}
+
+func TestExamplePostgresDatabase(t *testing.T) {
+	setup(t)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories,
+		Steps: []resource.TestStep{
+			{
+				Config: example(t, "postgres-database"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("rso_postgres_database.reports", "id", "tf-example-dbs/tf-example-reports"),
+					resource.TestCheckResourceAttr("rso_postgres_database.reports", "owner", "app"),
+					resource.TestCheckResourceAttr("rso_postgres_database.reports", "reclaim_policy", "retain"),
+				),
+			},
+			{ResourceName: "rso_postgres_database.reports", ImportState: true, ImportStateVerify: true},
+		},
 	})
 }

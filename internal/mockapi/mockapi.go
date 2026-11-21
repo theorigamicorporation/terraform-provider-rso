@@ -24,7 +24,13 @@ type Server struct {
 	Buckets    map[string]bool
 	BucketKeys map[string]string
 	Tasks      map[string]int64
-	nextVMID   int64
+	// ExternalServices and IngressRoutes hold the create input, by name.
+	ExternalServices map[string]map[string]any
+	IngressRoutes    map[string]map[string]any
+	// Secrets maps name to its keys; Databases maps name to the create input.
+	Secrets   map[string][]string
+	Databases map[string]map[string]any
+	nextVMID  int64
 	// Requests records operation names for assertions.
 	Requests []string
 }
@@ -33,6 +39,8 @@ func New() *Server {
 	s := &Server{
 		Registries: map[string]bool{}, Apps: map[string]map[string]any{}, Postgres: map[string]map[string]any{},
 		VMs: map[int64]map[string]any{}, Accounts: map[string]string{}, Buckets: map[string]bool{}, BucketKeys: map[string]string{}, Tasks: map[string]int64{}, nextVMID: 1000,
+		ExternalServices: map[string]map[string]any{}, IngressRoutes: map[string]map[string]any{},
+		Secrets: map[string][]string{}, Databases: map[string]map[string]any{},
 	}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.handle))
 	return s
@@ -107,6 +115,88 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		} else {
 			gqlError(w, "NOT_FOUND", "Knative service not found")
 		}
+
+	// ---- external services, ingress routes (the edge API answers 404 as code "404")
+	case has("createExternalService"):
+		name := str(input, "name")
+		if _, ok := s.ExternalServices[name]; ok {
+			gqlError(w, "409", "API Error occured")
+			return
+		}
+		s.ExternalServices[name] = input
+		data(w, map[string]any{"createExternalService": input})
+	case has("deleteExternalService"):
+		delete(s.ExternalServices, str(v, "id"))
+		data(w, map[string]any{"deleteExternalService": true})
+	case has("externalService"):
+		if in, ok := s.ExternalServices[str(v, "id")]; ok {
+			data(w, map[string]any{"externalService": in})
+		} else {
+			gqlError(w, "404", "API Error occured")
+		}
+	case has("createIngressRoute"):
+		name := str(input, "name")
+		routes, _ := input["routes"].([]any)
+		for _, rt := range routes {
+			services, _ := rt.(map[string]any)["services"].([]any)
+			for _, svc := range services {
+				id, _ := svc.(map[string]any)["externalServiceId"].(string)
+				if _, ok := s.ExternalServices[id]; !ok {
+					gqlError(w, "404", "API Error occured")
+					return
+				}
+			}
+		}
+		s.IngressRoutes[name] = input
+		data(w, map[string]any{"createIngressRoute": map[string]any{"name": name}})
+	case has("deleteIngressRoute"):
+		delete(s.IngressRoutes, str(v, "id"))
+		data(w, map[string]any{"deleteIngressRoute": true})
+	case has("ingressRoute"):
+		if in, ok := s.IngressRoutes[str(v, "id")]; ok {
+			data(w, map[string]any{"ingressRoute": in})
+		} else {
+			gqlError(w, "404", "API Error occured")
+		}
+
+	// ---- secrets (no delete in the API)
+	case has("createSecret"):
+		name := str(input, "name")
+		if _, ok := s.Secrets[name]; ok {
+			gqlError(w, "INTERNAL_SERVER_ERROR", `secrets "`+name+`" already exists`)
+			return
+		}
+		keys := []string{}
+		items, _ := input["data"].([]any)
+		for _, it := range items {
+			k, _ := it.(map[string]any)["key"].(string)
+			keys = append(keys, k)
+		}
+		s.Secrets[name] = keys
+		data(w, map[string]any{"createSecret": map[string]any{"name": name, "type": "Opaque"}})
+	case has("secrets"):
+		out := []map[string]any{}
+		for name := range s.Secrets {
+			out = append(out, map[string]any{"name": name, "type": "Opaque"})
+		}
+		data(w, map[string]any{"secrets": out})
+
+	// ---- postgres databases (no delete in the API)
+	case has("createPostgresDatabase"):
+		if _, ok := s.Postgres[str(input, "clusterName")]; !ok {
+			gqlError(w, "NOT_FOUND", "cluster not found")
+			return
+		}
+		s.Databases[str(input, "name")] = input
+		data(w, map[string]any{"createPostgresDatabase": input})
+	case has("postgresDatabasesByCluster"):
+		items := []map[string]any{}
+		for _, db := range s.Databases {
+			if str(db, "clusterName") == str(v, "cn") {
+				items = append(items, db)
+			}
+		}
+		data(w, map[string]any{"postgresDatabasesByCluster": map[string]any{"items": items}})
 
 	// ---- postgres
 	case has("createPostgresCluster"), has("updatePostgresCluster"):
