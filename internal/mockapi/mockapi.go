@@ -1,0 +1,251 @@
+// Package mockapi is an in-memory stand-in for the RSO gateway, enough for the
+// provider's acceptance tests and for trying the examples without an account.
+package mockapi
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+type Server struct {
+	*httptest.Server
+	mu sync.Mutex
+
+	Registries map[string]bool
+	Apps       map[string]map[string]any
+	Postgres   map[string]map[string]any
+	VMs        map[int64]map[string]any
+	Accounts   map[string]string
+	Tasks      map[string]int64
+	nextVMID   int64
+	// Requests records operation names for assertions.
+	Requests []string
+}
+
+func New() *Server {
+	s := &Server{
+		Registries: map[string]bool{}, Apps: map[string]map[string]any{}, Postgres: map[string]map[string]any{},
+		VMs: map[int64]map[string]any{}, Accounts: map[string]string{}, Tasks: map[string]int64{}, nextVMID: 1000,
+	}
+	s.Server = httptest.NewServer(http.HandlerFunc(s.handle))
+	return s
+}
+
+func gqlError(w http.ResponseWriter, code, msg string) {
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"errors": []map[string]any{{"message": msg, "extensions": map[string]any{"code": code}}}, "data": nil,
+	})
+}
+
+func data(w http.ResponseWriter, v any) { _ = json.NewEncoder(w).Encode(map[string]any{"data": v}) }
+
+func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") == "" || r.Header.Get("X-Tenant") == "" {
+		gqlError(w, "AUTHENTICATION_ERROR", "API Error occured")
+		return
+	}
+	var req struct {
+		Query     string         `json:"query"`
+		Variables map[string]any `json:"variables"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v := req.Variables
+	input, _ := v["input"].(map[string]any)
+	str := func(m map[string]any, k string) string { x, _ := m[k].(string); return x }
+	has := func(op string) bool {
+		if strings.Contains(req.Query, op+"(") || strings.Contains(req.Query, "{ "+op+" ") {
+			s.Requests = append(s.Requests, op)
+			return true
+		}
+		return false
+	}
+	tenant := r.Header.Get("X-Tenant")
+
+	switch {
+	// ---- registries
+	case has("createDockerRegistry"):
+		name := str(input, "name")
+		s.Registries[name] = true
+		data(w, map[string]any{"createDockerRegistry": registry(name)})
+	case has("deleteDockerRegistry"):
+		delete(s.Registries, str(v, "name"))
+		data(w, map[string]any{"deleteDockerRegistry": true})
+	case has("dockerRegistry"):
+		if s.Registries[str(v, "name")] {
+			data(w, map[string]any{"dockerRegistry": registry(str(v, "name"))})
+		} else {
+			data(w, map[string]any{"dockerRegistry": nil})
+		}
+
+	// ---- apps
+	case has("createKnativeService"), has("updateKnativeService"):
+		name := str(input, "name")
+		s.Apps[name] = input
+		key := "createKnativeService"
+		if strings.Contains(req.Query, "updateKnativeService") {
+			key = "updateKnativeService"
+		}
+		data(w, map[string]any{key: app(name, tenant, input)})
+	case has("deleteKnativeService"):
+		delete(s.Apps, str(v, "n"))
+		data(w, map[string]any{"deleteKnativeService": true})
+	case has("knativeServiceByCluster"):
+		if in, ok := s.Apps[str(v, "n")]; ok {
+			data(w, map[string]any{"knativeServiceByCluster": app(str(v, "n"), tenant, in)})
+		} else {
+			gqlError(w, "NOT_FOUND", "Knative service not found")
+		}
+
+	// ---- postgres
+	case has("createPostgresCluster"), has("updatePostgresCluster"):
+		name := str(input, "name")
+		s.Postgres[name] = input
+		key := "createPostgresCluster"
+		if strings.Contains(req.Query, "updatePostgresCluster") {
+			key = "updatePostgresCluster"
+		}
+		data(w, map[string]any{key: pg(name, tenant, input)})
+	case has("deletePostgresCluster"):
+		delete(s.Postgres, str(v, "n"))
+		data(w, map[string]any{"deletePostgresCluster": true})
+	case has("postgresClusterByCluster"):
+		if in, ok := s.Postgres[str(v, "n")]; ok {
+			data(w, map[string]any{"postgresClusterByCluster": pg(str(v, "n"), tenant, in)})
+		} else {
+			gqlError(w, "NOT_FOUND", "cluster not found")
+		}
+
+	// ---- instances
+	case has("createQemuFromTemplate"):
+		if cpus, _ := input["cpus"].(float64); cpus > 64 {
+			gqlError(w, "QUOTA_EXCEEDED", "Quota exceeded for vcpu: using 0, requested 128 more, limit 16")
+			return
+		}
+		s.nextVMID++
+		id := s.nextVMID
+		s.VMs[id] = map[string]any{"name": input["name"], "cores": input["cpus"], "memory": input["memory"], "status": "running"}
+		task := fmt.Sprintf("task-%d", id)
+		s.Tasks[task] = id
+		data(w, map[string]any{"createQemuFromTemplate": task})
+	case has("taskProgress"):
+		id := s.Tasks[str(v, "id")]
+		data(w, map[string]any{"taskProgress": map[string]any{
+			"taskId": str(v, "id"), "status": "COMPLETED", "progress": 100,
+			"result": fmt.Sprintf(`{"vmid":%d}`, id),
+		}})
+	case has("resizeQemuDisk"):
+		data(w, map[string]any{"resizeQemuDisk": true})
+	case has("resizeQemu"):
+		id := int64(input["vmid"].(float64))
+		if vm, ok := s.VMs[id]; ok {
+			vm["cores"], vm["memory"] = input["cpus"], input["memory"]
+		}
+		data(w, map[string]any{"resizeQemu": true})
+	case has("stopQemu"):
+		if vm, ok := s.VMs[int64(v["id"].(float64))]; ok {
+			vm["status"] = "stopped"
+		}
+		data(w, map[string]any{"stopQemu": true})
+	case has("deleteQemu"):
+		delete(s.VMs, int64(v["id"].(float64)))
+		data(w, map[string]any{"deleteQemu": true})
+	case has("allQemuTemplates"):
+		data(w, map[string]any{"allQemuTemplates": map[string]any{"items": []map[string]any{
+			{"id": "9000", "name": "ubuntu-24.04", "description": "Ubuntu 24.04 LTS"},
+			{"id": "9001", "name": "debian-12", "description": "Debian 12"},
+		}}})
+	case has("allQemus"):
+		items := []map[string]any{}
+		for id, vm := range s.VMs {
+			items = append(items, vmOut(id, vm))
+		}
+		data(w, map[string]any{"allQemus": map[string]any{"items": items}})
+	case has("qemu"):
+		id, _ := strconv.ParseInt(str(v, "id"), 10, 64)
+		if vm, ok := s.VMs[id]; ok {
+			data(w, map[string]any{"qemu": vmOut(id, vm)})
+		} else {
+			gqlError(w, "NOT_FOUND", "VM not found")
+		}
+
+	// ---- service accounts
+	case has("createServiceAccount"):
+		id := fmt.Sprintf("sa-%d", len(s.Accounts)+1)
+		s.Accounts[id] = str(input, "name")
+		data(w, map[string]any{"createServiceAccount": map[string]any{
+			"token": "tok-" + id, "serviceAccount": map[string]any{"id": id, "name": str(input, "name"), "status": "ACTIVE"},
+		}})
+	case has("deleteServiceAccount"):
+		delete(s.Accounts, str(v, "id"))
+		data(w, map[string]any{"deleteServiceAccount": true})
+	case has("serviceAccounts"):
+		out := []map[string]any{}
+		for id, name := range s.Accounts {
+			out = append(out, map[string]any{"id": id, "name": name, "status": "ACTIVE"})
+		}
+		data(w, map[string]any{"serviceAccounts": out})
+
+	// ---- quota, cost
+	case has("quota"):
+		data(w, map[string]any{"quota": []map[string]any{
+			{"resource": "vcpu", "used": 4, "limit": 16}, {"resource": "ramGb", "used": 8, "limit": 64},
+			{"resource": "diskGb", "used": 100, "limit": 1000}, {"resource": "vms", "used": 1, "limit": 10},
+			{"resource": "ksvcs", "used": 2, "limit": 20}, {"resource": "pgClusters", "used": 0, "limit": 2},
+		}})
+	case has("costEstimate"):
+		data(w, map[string]any{"costEstimate": map[string]any{"currency": "EUR", "hourlyTotal": 0.0154, "monthlyTotal": 11.242}})
+	default:
+		gqlError(w, "GRAPHQL_VALIDATION_FAILED", "mock: unsupported operation: "+req.Query)
+	}
+}
+
+func registry(name string) map[string]any {
+	return map[string]any{"name": name, "domain": name + ".reg.example.test", "status": "READY"}
+}
+
+func app(name, tenant string, input map[string]any) map[string]any {
+	image := ""
+	if t, ok := input["template"].(map[string]any); ok {
+		if sp, ok := t["spec"].(map[string]any); ok {
+			if cs, ok := sp["containers"].([]any); ok && len(cs) > 0 {
+				image, _ = cs[0].(map[string]any)["image"].(string)
+			}
+		}
+	}
+	return map[string]any{
+		"name": name, "namespace": tenant,
+		"status":   map[string]any{"url": "https://" + name + "." + tenant + ".example.test", "latestReadyRevisionName": name + "-00001"},
+		"template": map[string]any{"spec": map[string]any{"containers": []map[string]any{{"image": image}}}},
+	}
+}
+
+func pg(name, tenant string, input map[string]any) map[string]any {
+	spec, _ := input["spec"].(map[string]any)
+	storage, _ := spec["storage"].(map[string]any)
+	return map[string]any{
+		"name": name, "namespace": tenant,
+		"spec":   map[string]any{"instances": spec["instances"], "storage": map[string]any{"size": storage["size"]}},
+		"status": map[string]any{"phase": "Cluster in healthy state", "url": nil},
+	}
+}
+
+func vmOut(id int64, vm map[string]any) map[string]any {
+	mem := ""
+	if m, ok := vm["memory"].(float64); ok {
+		mem = strconv.FormatInt(int64(m), 10)
+	}
+	return map[string]any{
+		"vmid": id, "name": vm["name"], "status": vm["status"], "node": "pve1", "cpus": vm["cores"],
+		"config": map[string]any{"cores": vm["cores"], "memory": mem},
+	}
+}
