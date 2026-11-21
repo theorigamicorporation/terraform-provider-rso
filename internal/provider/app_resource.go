@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strconv"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -195,6 +196,31 @@ func (r *appResource) read(ctx context.Context, name string) (*appAPI, error) {
 	return out.App, nil
 }
 
+// waitReady polls until the platform reports the app's URL: Knative fills the
+// status a moment after the create or update call returns.
+func (r *appResource) waitReady(ctx context.Context, name string, first appAPI) (appAPI, error) {
+	current := first
+	deadline := time.Now().Add(3 * time.Minute)
+	for current.Status.URL == nil || *current.Status.URL == "" {
+		if time.Now().After(deadline) {
+			return current, nil // created; the URL appears on the next refresh
+		}
+		select {
+		case <-ctx.Done():
+			return current, ctx.Err()
+		case <-time.After(3 * time.Second):
+		}
+		app, err := r.read(ctx, name)
+		if err != nil {
+			return current, err
+		}
+		if app != nil {
+			current = *app
+		}
+	}
+	return current, nil
+}
+
 func (r *appResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var plan appModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
@@ -210,8 +236,13 @@ func (r *appResource) Create(ctx context.Context, req resource.CreateRequest, re
 		apiError(&resp.Diagnostics, "create the app", err)
 		return
 	}
+	ready, err := r.waitReady(ctx, plan.Name.ValueString(), out.App)
+	if err != nil {
+		apiError(&resp.Diagnostics, "wait for the app to become ready", err)
+		return
+	}
 	image := plan.Image
-	plan.set(out.App)
+	plan.set(ready)
 	plan.Image = image
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
@@ -250,8 +281,13 @@ func (r *appResource) Update(ctx context.Context, req resource.UpdateRequest, re
 		apiError(&resp.Diagnostics, "update the app", err)
 		return
 	}
+	ready, err := r.waitReady(ctx, plan.Name.ValueString(), out.App)
+	if err != nil {
+		apiError(&resp.Diagnostics, "wait for the app to become ready", err)
+		return
+	}
 	image := plan.Image
-	plan.set(out.App)
+	plan.set(ready)
 	plan.Image = image
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
