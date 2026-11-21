@@ -135,6 +135,43 @@ func TestExampleServiceAccount(t *testing.T) {
 	})
 }
 
+func TestExampleObjectStorage(t *testing.T) {
+	api := setup(t)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories,
+		Steps: []resource.TestStep{
+			{
+				Config: example(t, "object-storage"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("rso_bucket.assets", "name", "tf-example-assets"),
+					resource.TestMatchResourceAttr("rso_bucket.assets", "bucket", regexp.MustCompile(`-tf-example-assets$`)),
+					resource.TestMatchResourceAttr("rso_bucket.assets", "endpoint", regexp.MustCompile(`^https://`)),
+					resource.TestCheckResourceAttrSet("rso_bucket_key.ci", "access_key_id"),
+					resource.TestCheckResourceAttrSet("rso_bucket_key.ci", "secret_access_key"),
+				),
+			},
+		},
+	})
+	if api != nil && (len(api.Buckets) != 0 || len(api.BucketKeys) != 0) {
+		t.Fatalf("object storage not destroyed: %v %v", api.Buckets, api.BucketKeys)
+	}
+}
+
+func TestBucketImport(t *testing.T) {
+	if setup(t) == nil {
+		t.Skip("mock only")
+	}
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories,
+		Steps: []resource.TestStep{
+			{Config: `resource "rso_bucket" "b" {
+  name = "imported"
+}`},
+			{ResourceName: "rso_bucket.b", ImportState: true, ImportStateVerify: true},
+		},
+	})
+}
+
 func TestExampleQuotaAndCost(t *testing.T) {
 	setup(t)
 	resource.Test(t, resource.TestCase{

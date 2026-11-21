@@ -42,7 +42,7 @@ func (p *rsoProvider) Metadata(_ context.Context, _ provider.MetadataRequest, re
 func (p *rsoProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Manage resources in the [RSO cloud](https://console.cloud.rso.dev): virtual machines, " +
-			"serverless apps, managed PostgreSQL, container registries and service accounts.\n\n" +
+			"serverless apps, managed PostgreSQL, object storage, container registries and service accounts.\n\n" +
 			"Authenticate with a **service account** created in the console (Service accounts). " +
 			"Every argument can also come from the environment variable named in its description.",
 		Attributes: map[string]schema.Attribute{
@@ -139,6 +139,8 @@ func (p *rsoProvider) Resources(_ context.Context) []func() resource.Resource {
 		NewPostgresClusterResource,
 		NewInstanceResource,
 		NewServiceAccountResource,
+		NewBucketResource,
+		NewBucketKeyResource,
 	}
 }
 

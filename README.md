@@ -1,7 +1,7 @@
 # Terraform provider for the RSO cloud
 
 Manage [RSO cloud](https://console.cloud.rso.dev) resources with Terraform: virtual machines,
-serverless apps, managed PostgreSQL, container registries and service accounts.
+serverless apps, managed PostgreSQL, object storage, container registries and service accounts.
 
 ```hcl
 terraform {
@@ -38,6 +38,8 @@ Optional: `RSO_REGION`, `RSO_CLUSTER`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIE
 | `rso_instance` | virtual machine from an OS template; grow CPU, memory and root disk in place |
 | `rso_app` | serverless container app (scale to zero, HTTPS URL) |
 | `rso_postgres_cluster` | managed PostgreSQL, primary plus replicas |
+| `rso_bucket` | S3-compatible object storage bucket |
+| `rso_bucket_key` | S3 access key for the tenant's buckets |
 | `rso_docker_registry` | private container registry |
 | `rso_service_account` | machine identity for CI |
 

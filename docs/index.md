@@ -3,13 +3,13 @@
 page_title: "rso Provider"
 subcategory: ""
 description: |-
-  Manage resources in the RSO cloud https://console.cloud.rso.dev: virtual machines, serverless apps, managed PostgreSQL, container registries and service accounts.
+  Manage resources in the RSO cloud https://console.cloud.rso.dev: virtual machines, serverless apps, managed PostgreSQL, object storage, container registries and service accounts.
   Authenticate with a service account created in the console (Service accounts). Every argument can also come from the environment variable named in its description.
 ---
 
 # rso Provider
 
-Manage resources in the [RSO cloud](https://console.cloud.rso.dev): virtual machines, serverless apps, managed PostgreSQL, container registries and service accounts.
+Manage resources in the [RSO cloud](https://console.cloud.rso.dev): virtual machines, serverless apps, managed PostgreSQL, object storage, container registries and service accounts.
 
 Authenticate with a **service account** created in the console (Service accounts). Every argument can also come from the environment variable named in its description.
 

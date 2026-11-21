@@ -21,6 +21,8 @@ type Server struct {
 	Postgres   map[string]map[string]any
 	VMs        map[int64]map[string]any
 	Accounts   map[string]string
+	Buckets    map[string]bool
+	BucketKeys map[string]string
 	Tasks      map[string]int64
 	nextVMID   int64
 	// Requests records operation names for assertions.
@@ -30,7 +32,7 @@ type Server struct {
 func New() *Server {
 	s := &Server{
 		Registries: map[string]bool{}, Apps: map[string]map[string]any{}, Postgres: map[string]map[string]any{},
-		VMs: map[int64]map[string]any{}, Accounts: map[string]string{}, Tasks: map[string]int64{}, nextVMID: 1000,
+		VMs: map[int64]map[string]any{}, Accounts: map[string]string{}, Buckets: map[string]bool{}, BucketKeys: map[string]string{}, Tasks: map[string]int64{}, nextVMID: 1000,
 	}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.handle))
 	return s
@@ -195,6 +197,40 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		data(w, map[string]any{"serviceAccounts": out})
 
+	// ---- object storage
+	case has("createBucket"):
+		name := str(v, "name")
+		if s.Buckets[name] {
+			gqlError(w, "ALREADY_EXISTS", "CreateBucket: already exists")
+			return
+		}
+		s.Buckets[name] = true
+		data(w, map[string]any{"createBucket": bucket(name)})
+	case has("deleteBucket"):
+		delete(s.Buckets, str(v, "name"))
+		data(w, map[string]any{"deleteBucket": true})
+	case has("buckets"):
+		out := []map[string]any{}
+		for name := range s.Buckets {
+			out = append(out, bucket(name))
+		}
+		data(w, map[string]any{"buckets": out})
+	case has("createObjectStorageKey"):
+		name := str(v, "name")
+		s.BucketKeys[name] = "AKIAMOCK" + strings.ToUpper(name)
+		data(w, map[string]any{"createObjectStorageKey": map[string]any{
+			"name": name, "accessKeyId": s.BucketKeys[name], "secretAccessKey": "mock-secret-" + name,
+		}})
+	case has("deleteObjectStorageKey"):
+		delete(s.BucketKeys, str(v, "name"))
+		data(w, map[string]any{"deleteObjectStorageKey": true})
+	case has("objectStorageKeys"):
+		out := []map[string]any{}
+		for name, id := range s.BucketKeys {
+			out = append(out, map[string]any{"name": name, "accessKeyId": id})
+		}
+		data(w, map[string]any{"objectStorageKeys": out})
+
 	// ---- quota, cost
 	case has("quota"):
 		data(w, map[string]any{"quota": []map[string]any{
@@ -207,6 +243,10 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	default:
 		gqlError(w, "GRAPHQL_VALIDATION_FAILED", "mock: unsupported operation: "+req.Query)
 	}
+}
+
+func bucket(name string) map[string]any {
+	return map[string]any{"name": name, "bucket": "tmock0001-" + name, "endpoint": "https://s3.example.test", "region": "us-east-1"}
 }
 
 func registry(name string) map[string]any {
