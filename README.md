@@ -20,7 +20,7 @@ resource "rso_app" "hello" {
 
 ## Authentication
 
-Create a **service account** in the console (Settings → Service accounts) and export:
+Create a **service account** in the console (Service accounts) and export:
 
 | Variable | Meaning |
 | --- | --- |
