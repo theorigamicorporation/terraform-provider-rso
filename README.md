@@ -115,4 +115,4 @@ KUBECONFIG=prod.kubeconfig kubectl get nodes
 Credentials are read from the same variables as the provider. A token that is
 still good for a minute is reused from a private cache
 (`$RSO_CACHE_DIR`, default the user cache directory; `RSO_NO_CACHE=1` turns it
-off). Needs a gateway with tenant Kubernetes clusters (console-graphql #223).
+off). Needs a gateway with tenant Kubernetes clusters (console-graphql #225).
