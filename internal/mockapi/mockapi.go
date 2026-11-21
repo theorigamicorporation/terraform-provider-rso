@@ -159,11 +159,17 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			gqlError(w, "404", "API Error occured")
 		}
 
-	// ---- secrets (no delete in the API)
-	case has("createSecret"):
+	// ---- secrets
+	case has("createSecret"), has("updateSecret"):
 		name := str(input, "name")
-		if _, ok := s.Secrets[name]; ok {
+		_, exists := s.Secrets[name]
+		update := strings.Contains(req.Query, "updateSecret")
+		if !update && exists {
 			gqlError(w, "INTERNAL_SERVER_ERROR", `secrets "`+name+`" already exists`)
+			return
+		}
+		if update && !exists {
+			gqlError(w, "NOT_FOUND", `Secret "`+name+`" not found`)
 			return
 		}
 		keys := []string{}
@@ -173,7 +179,19 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			keys = append(keys, k)
 		}
 		s.Secrets[name] = keys
-		data(w, map[string]any{"createSecret": map[string]any{"name": name, "type": "Opaque"}})
+		key := "createSecret"
+		if update {
+			key = "updateSecret"
+		}
+		data(w, map[string]any{key: map[string]any{"name": name, "type": "Opaque"}})
+	case has("deleteSecret"):
+		name := str(v, "name")
+		if _, ok := s.Secrets[name]; !ok {
+			gqlError(w, "NOT_FOUND", `Secret "`+name+`" not found`)
+			return
+		}
+		delete(s.Secrets, name)
+		data(w, map[string]any{"deleteSecret": true})
 	case has("secrets"):
 		out := []map[string]any{}
 		for name := range s.Secrets {
@@ -181,7 +199,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		data(w, map[string]any{"secrets": out})
 
-	// ---- postgres databases (no delete in the API)
+	// ---- postgres databases
 	case has("createPostgresDatabase"):
 		if _, ok := s.Postgres[str(input, "clusterName")]; !ok {
 			gqlError(w, "NOT_FOUND", "cluster not found")
@@ -189,6 +207,26 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		s.Databases[str(input, "name")] = input
 		data(w, map[string]any{"createPostgresDatabase": input})
+	case has("updatePostgresDatabase"):
+		db, ok := s.Databases[str(input, "name")]
+		if !ok || str(db, "clusterName") != str(input, "clusterName") {
+			gqlError(w, "NOT_FOUND", "Database not found")
+			return
+		}
+		for _, k := range []string{"owner", "databaseReclaimPolicy"} {
+			if val := str(input, k); val != "" {
+				db[k] = val
+			}
+		}
+		data(w, map[string]any{"updatePostgresDatabase": db})
+	case has("deletePostgresDatabase"):
+		db, ok := s.Databases[str(v, "n")]
+		if !ok || str(db, "clusterName") != str(v, "cn") {
+			gqlError(w, "NOT_FOUND", "Database not found")
+			return
+		}
+		delete(s.Databases, str(v, "n"))
+		data(w, map[string]any{"deletePostgresDatabase": true})
 	case has("postgresDatabasesByCluster"):
 		items := []map[string]any{}
 		for _, db := range s.Databases {

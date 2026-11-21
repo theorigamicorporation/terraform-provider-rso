@@ -4,14 +4,17 @@ page_title: "rso_postgres_database Resource - rso"
 subcategory: ""
 description: |-
   An additional database inside an rso_postgres_cluster. The cluster already comes with a database app owned by the role app; this adds more.
-  ~> The API can create and list databases but cannot change or delete them. terraform destroy only forgets the database and says so; it goes away with its cluster. Changing any argument plans a replacement that will fail while the old database exists.
+  owner and reclaim_policy change in place. Destroying the resource removes the database from the platform's management; PostgreSQL drops it and its data only when reclaim_policy is delete. With retain (the default) the data stays in the cluster, and creating a database of the same name again takes it back over.
+  ~> Requires a platform release with updatePostgresDatabase and deletePostgresDatabase.
 ---
 
 # rso_postgres_database (Resource)
 
 An additional database inside an `rso_postgres_cluster`. The cluster already comes with a database `app` owned by the role `app`; this adds more.
 
-~> The API can create and list databases but **cannot change or delete them**. `terraform destroy` only forgets the database and says so; it goes away with its cluster. Changing any argument plans a replacement that will fail while the old database exists.
+`owner` and `reclaim_policy` change in place. Destroying the resource removes the database from the platform's management; PostgreSQL drops it and its data only when `reclaim_policy` is `delete`. With `retain` (the default) the data stays in the cluster, and creating a database of the same name again takes it back over.
+
+~> Requires a platform release with `updatePostgresDatabase` and `deletePostgresDatabase`.
 
 ## Example Usage
 
@@ -33,7 +36,7 @@ resource "rso_postgres_database" "reports" {
 ### Optional
 
 - `owner` (String) Existing PostgreSQL role that owns the database. Default `app`, the role every cluster has.
-- `reclaim_policy` (String) What happens to the data when the database object is removed: `retain` (default) or `delete`.
+- `reclaim_policy` (String) What happens to the data when the database is destroyed: `retain` (default) keeps it in the cluster, `delete` drops it.
 
 ### Read-Only
 

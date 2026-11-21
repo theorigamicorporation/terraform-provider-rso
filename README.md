@@ -38,14 +38,14 @@ Optional: `RSO_REGION`, `RSO_CLUSTER`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIE
 | `rso_instance` | virtual machine from an OS template; grow CPU, memory and root disk in place |
 | `rso_app` | serverless container app (scale to zero, HTTPS URL) |
 | `rso_postgres_cluster` | managed PostgreSQL, primary plus replicas |
-| `rso_postgres_database` | additional database in a cluster (create only: the API cannot delete one) |
+| `rso_postgres_database` | additional database in a cluster; owner and reclaim policy change in place |
 | `rso_bucket` | S3-compatible object storage bucket |
 | `rso_bucket_key` | S3 access key for the tenant's buckets |
 | `rso_docker_registry` | private container registry |
 | `rso_service_account` | machine identity for CI |
 | `rso_external_service` | backend address and ports at the public edge |
 | `rso_ingress_route` | public HTTP(S) route to an external service, with a certificate |
-| `rso_secret` | secret in the tenant's namespace (create only: the API cannot change or delete one) |
+| `rso_secret` | secret in the tenant's namespace; content changes in place |
 
 | Data source | |
 | --- | --- |
@@ -54,6 +54,11 @@ Optional: `RSO_REGION`, `RSO_CLUSTER`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIE
 | `rso_cost_estimate` | what a configuration would cost |
 
 Reference: [`docs/`](docs/index.md). Runnable examples: [`examples/`](examples).
+
+**Platform compatibility.** `rso_secret` and `rso_postgres_database` update and delete through
+`updateSecret`, `deleteSecret`, `updatePostgresDatabase` and `deletePostgresDatabase`, which the
+platform gained in console-graphql #214 (the gateway release after v0.1.63). Against an older
+gateway, creating them works and changing or destroying them fails with an unknown-field error.
 
 ## Development
 

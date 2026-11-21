@@ -36,9 +36,10 @@ func (r *postgresDatabaseResource) Schema(_ context.Context, _ resource.SchemaRe
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "An additional database inside an `rso_postgres_cluster`. The cluster already comes with a database " +
 			"`app` owned by the role `app`; this adds more.\n\n" +
-			"~> The API can create and list databases but **cannot change or delete them**. `terraform destroy` only forgets " +
-			"the database and says so; it goes away with its cluster. Changing any argument plans a replacement that will " +
-			"fail while the old database exists.",
+			"`owner` and `reclaim_policy` change in place. Destroying the resource removes the database from the platform's " +
+			"management; PostgreSQL drops it and its data only when `reclaim_policy` is `delete`. With `retain` (the default) " +
+			"the data stays in the cluster, and creating a database of the same name again takes it back over.\n\n" +
+			"~> Requires a platform release with `updatePostgresDatabase` and `deletePostgresDatabase`.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{Computed: true, MarkdownDescription: "`<cluster>/<name>`.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
@@ -46,10 +47,10 @@ func (r *postgresDatabaseResource) Schema(_ context.Context, _ resource.SchemaRe
 				MarkdownDescription: "Name of the `rso_postgres_cluster` the database lives in."},
 			"name": schema.StringAttribute{Required: true, PlanModifiers: replace,
 				MarkdownDescription: "Database name, unique within the tenant (not only within the cluster)."},
-			"owner": schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("app"), PlanModifiers: replace,
+			"owner": schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("app"),
 				MarkdownDescription: "Existing PostgreSQL role that owns the database. Default `app`, the role every cluster has."},
-			"reclaim_policy": schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("retain"), PlanModifiers: replace,
-				MarkdownDescription: "What happens to the data when the database object is removed: `retain` (default) or `delete`."},
+			"reclaim_policy": schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("retain"),
+				MarkdownDescription: "What happens to the data when the database is destroyed: `retain` (default) keeps it in the cluster, `delete` drops it."},
 		},
 	}
 }
@@ -127,18 +128,37 @@ func (r *postgresDatabaseResource) Read(ctx context.Context, req resource.ReadRe
 }
 
 func (r *postgresDatabaseResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	// Every argument forces replacement; nothing to update in place.
 	var plan postgresDatabaseModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	var out struct {
+		DB postgresDatabaseAPI `json:"updatePostgresDatabase"`
+	}
+	err := r.api.Do(ctx, `mutation($c: ID!, $ns: String!, $input: UpdateDatabaseInput!) { updatePostgresDatabase(clusterId: $c, namespace: $ns, input: $input) { name owner databaseReclaimPolicy clusterName } }`,
+		map[string]any{"c": r.api.Cluster(), "ns": r.api.Tenant(), "input": map[string]any{
+			"name": plan.Name.ValueString(), "clusterName": plan.Cluster.ValueString(),
+			"owner": plan.Owner.ValueString(), "databaseReclaimPolicy": plan.ReclaimPolicy.ValueString(),
+		}}, &out)
+	if err != nil {
+		apiError(&resp.Diagnostics, "update the database", err)
+		return
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
 func (r *postgresDatabaseResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
 	var state postgresDatabaseModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
-	resp.Diagnostics.AddWarning("Database not deleted",
-		"The RSO API has no operation to delete a database. \""+state.Name.ValueString()+
-			"\" was removed from the Terraform state only; it still exists until its cluster \""+state.Cluster.ValueString()+"\" is deleted.")
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	err := r.api.Do(ctx, `mutation($c: ID!, $ns: String!, $cn: String!, $n: String!) { deletePostgresDatabase(clusterId: $c, namespace: $ns, clusterName: $cn, name: $n) }`,
+		map[string]any{"c": r.api.Cluster(), "ns": r.api.Tenant(), "cn": state.Cluster.ValueString(), "n": state.Name.ValueString()}, nil)
+	if err != nil && !client.IsNotFound(err) {
+		apiError(&resp.Diagnostics, "delete the database", err)
+	}
 }
 
 // ImportState takes `<cluster>/<name>`.

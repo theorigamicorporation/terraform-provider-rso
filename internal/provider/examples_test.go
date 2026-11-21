@@ -5,11 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 
 	"github.com/theorigamicorporation/terraform-provider-rso/internal/mockapi"
@@ -268,6 +270,8 @@ resource "rso_ingress_route" "plain" {
 // The API cannot delete a secret: destroy forgets it and leaves it in place.
 func TestExampleSecret(t *testing.T) {
 	api := setup(t)
+	changed := strings.Replace(example(t, "secret"), `API_BASE_URL      = "https://api.example.com"`,
+		`API_BASE_URL      = "https://api.example.org"`+"\n    FEATURE_FLAGS     = \"beta\"", 1)
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: factories,
 		Steps: []resource.TestStep{
@@ -278,15 +282,36 @@ func TestExampleSecret(t *testing.T) {
 					resource.TestCheckResourceAttr("rso_secret.app", "data.%", "2"),
 				),
 			},
+			{
+				// Content changes in place: an update, not a replacement.
+				Config: changed,
+				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+					plancheck.ExpectResourceAction("rso_secret.app", plancheck.ResourceActionUpdate),
+				}},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("rso_secret.app", "data.%", "3"),
+					func(*terraform.State) error {
+						if api != nil && len(api.Secrets["tf-example-app"]) != 3 {
+							return fmt.Errorf("secret keys after update: %v", api.Secrets)
+						}
+						return nil
+					},
+				),
+			},
 		},
 	})
-	if api != nil && len(api.Secrets["tf-example-app"]) != 2 {
-		t.Fatalf("secret keys: %v", api.Secrets)
+	// Destroy really deletes.
+	if api != nil {
+		if _, left := api.Secrets["tf-example-app"]; left {
+			t.Fatalf("secret still exists after destroy: %v", api.Secrets)
+		}
 	}
 }
 
 func TestExamplePostgresDatabase(t *testing.T) {
-	setup(t)
+	api := setup(t)
+	dropOnDestroy := strings.Replace(example(t, "postgres-database"), `name    = "tf-example-reports"`,
+		`name    = "tf-example-reports"`+"\n  reclaim_policy = \"delete\"", 1)
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: factories,
 		Steps: []resource.TestStep{
@@ -299,6 +324,18 @@ func TestExamplePostgresDatabase(t *testing.T) {
 				),
 			},
 			{ResourceName: "rso_postgres_database.reports", ImportState: true, ImportStateVerify: true},
+			{
+				// The reclaim policy changes in place; with "delete" the destroy
+				// below also drops the data, so a live run leaves nothing behind.
+				Config: dropOnDestroy,
+				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+					plancheck.ExpectResourceAction("rso_postgres_database.reports", plancheck.ResourceActionUpdate),
+				}},
+				Check: resource.TestCheckResourceAttr("rso_postgres_database.reports", "reclaim_policy", "delete"),
+			},
 		},
 	})
+	if api != nil && len(api.Databases) != 0 {
+		t.Fatalf("database still exists after destroy: %v", api.Databases)
+	}
 }

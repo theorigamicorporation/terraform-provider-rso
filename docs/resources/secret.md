@@ -4,14 +4,17 @@ page_title: "rso_secret Resource - rso"
 subcategory: ""
 description: |-
   A secret in the tenant's namespace, for the tenant's workloads to mount or read as environment variables.
-  ~> The API can create and list secrets but cannot change or delete them. Changing name or data plans a replacement that will fail because the old secret still exists: use a new name instead. terraform destroy only forgets the secret and says so; remove it in the console.
+  Changing data replaces the secret's content in place; workloads that read it keep the old values until their next revision. Destroying it is refused by the platform while an app still refers to it.
+  ~> Only secrets made through the console, the API or this provider can be managed. Requires a platform release with updateSecret and deleteSecret.
 ---
 
 # rso_secret (Resource)
 
 A secret in the tenant's namespace, for the tenant's workloads to mount or read as environment variables.
 
-~> The API can create and list secrets but **cannot change or delete them**. Changing `name` or `data` plans a replacement that will fail because the old secret still exists: use a new name instead. `terraform destroy` only forgets the secret and says so; remove it in the console.
+Changing `data` replaces the secret's content in place; workloads that read it keep the old values until their next revision. Destroying it is refused by the platform while an app still refers to it.
+
+~> Only secrets made through the console, the API or this provider can be managed. Requires a platform release with `updateSecret` and `deleteSecret`.
 
 ## Example Usage
 
@@ -30,7 +33,7 @@ resource "rso_secret" "app" {
 
 ### Required
 
-- `data` (Map of String, Sensitive) Key/value pairs, in plain text (the platform encodes them). Values are never read back.
+- `data` (Map of String, Sensitive) Key/value pairs, in plain text (the platform encodes them). The complete content: a key removed here is removed from the secret. Values are never read back.
 - `name` (String) Secret name, unique within the tenant.
 
 ### Read-Only
