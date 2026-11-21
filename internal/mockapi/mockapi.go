@@ -3,6 +3,8 @@
 package mockapi
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -31,6 +33,9 @@ type Server struct {
 	Secrets   map[string][]string
 	Databases map[string]map[string]any
 	nextVMID  int64
+	// SSHKeys maps id to the stored key.
+	SSHKeys   map[string]map[string]any
+	nextKeyID int
 	// Requests records operation names for assertions.
 	Requests []string
 }
@@ -40,7 +45,8 @@ func New() *Server {
 		Registries: map[string]bool{}, Apps: map[string]map[string]any{}, Postgres: map[string]map[string]any{},
 		VMs: map[int64]map[string]any{}, Accounts: map[string]string{}, Buckets: map[string]bool{}, BucketKeys: map[string]string{}, Tasks: map[string]int64{}, nextVMID: 1000,
 		ExternalServices: map[string]map[string]any{}, IngressRoutes: map[string]map[string]any{},
-		Secrets: map[string][]string{}, Databases: map[string]map[string]any{},
+		Secrets: map[string][]string{},
+		SSHKeys: map[string]map[string]any{}, Databases: map[string]map[string]any{},
 	}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.handle))
 	return s
@@ -255,15 +261,77 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			gqlError(w, "NOT_FOUND", "cluster not found")
 		}
 
+	// ---- SSH keys
+	case has("addSshKey"):
+		line := strings.Fields(str(input, "publicKey"))
+		if strings.Contains(str(input, "publicKey"), "PRIVATE KEY") || len(line) < 2 {
+			gqlError(w, "VALIDATION_ERROR", "Invalid SSH key")
+			return
+		}
+		blob, err := base64.StdEncoding.DecodeString(line[1])
+		if err != nil {
+			gqlError(w, "VALIDATION_ERROR", "Invalid SSH key")
+			return
+		}
+		sum := sha256.Sum256(blob)
+		fingerprint := "SHA256:" + strings.TrimRight(base64.StdEncoding.EncodeToString(sum[:]), "=")
+		for _, k := range s.SSHKeys {
+			if k["fingerprint"] == fingerprint {
+				gqlError(w, "VALIDATION_ERROR", "SSH key already exists")
+				return
+			}
+		}
+		s.nextKeyID++
+		id := fmt.Sprintf("00000000-0000-4000-8000-%012d", s.nextKeyID)
+		scope := str(input, "scope")
+		if scope == "" {
+			scope = "TENANT"
+		}
+		s.SSHKeys[id] = map[string]any{
+			"id": id, "name": str(input, "name"), "scope": scope, "keyType": line[0],
+			"fingerprint": fingerprint, "publicKey": line[0] + " " + line[1], "usable": true,
+		}
+		data(w, map[string]any{"addSshKey": s.SSHKeys[id]})
+	case has("renameSshKey"):
+		k, ok := s.SSHKeys[str(v, "id")]
+		if !ok {
+			gqlError(w, "NOT_FOUND", "SSH key not found")
+			return
+		}
+		k["name"] = str(v, "name")
+		data(w, map[string]any{"renameSshKey": k})
+	case has("deleteSshKey"):
+		delete(s.SSHKeys, str(v, "id"))
+		data(w, map[string]any{"deleteSshKey": true})
+	case has("sshKeys"):
+		items := []map[string]any{}
+		for _, k := range s.SSHKeys {
+			items = append(items, k)
+		}
+		data(w, map[string]any{"sshKeys": items})
+	case has("sshKey"):
+		if k, ok := s.SSHKeys[str(v, "id")]; ok {
+			data(w, map[string]any{"sshKey": k})
+		} else {
+			data(w, map[string]any{"sshKey": nil})
+		}
+
 	// ---- instances
 	case has("createQemuFromTemplate"):
 		if cpus, _ := input["cpus"].(float64); cpus > 64 {
 			gqlError(w, "QUOTA_EXCEEDED", "Quota exceeded for vcpu: using 0, requested 128 more, limit 16")
 			return
 		}
+		ids, _ := input["sshKeyIds"].([]any)
+		for _, id := range ids {
+			if _, ok := s.SSHKeys[fmt.Sprint(id)]; !ok {
+				gqlError(w, "VALIDATION_ERROR", "Unknown SSH key")
+				return
+			}
+		}
 		s.nextVMID++
 		id := s.nextVMID
-		s.VMs[id] = map[string]any{"name": input["name"], "cores": input["cpus"], "memory": input["memory"], "status": "running"}
+		s.VMs[id] = map[string]any{"name": input["name"], "cores": input["cpus"], "memory": input["memory"], "status": "running", "sshKeyIds": ids}
 		task := fmt.Sprintf("task-%d", id)
 		s.Tasks[task] = id
 		data(w, map[string]any{"createQemuFromTemplate": task})

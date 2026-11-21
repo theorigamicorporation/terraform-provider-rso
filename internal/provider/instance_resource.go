@@ -12,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -31,6 +32,7 @@ type instanceModel struct {
 	MemoryMB     types.Int64  `tfsdk:"memory_mb"`
 	RootDiskGB   types.Int64  `tfsdk:"root_disk_gb"`
 	SSHPublicKey types.String `tfsdk:"ssh_public_key"`
+	SSHKeyIDs    types.List   `tfsdk:"ssh_key_ids"`
 	Password     types.String `tfsdk:"password"`
 	Status       types.String `tfsdk:"status"`
 	Node         types.String `tfsdk:"node"`
@@ -67,7 +69,12 @@ func (r *instanceResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			},
 			"ssh_public_key": schema.StringAttribute{
 				Optional: true, PlanModifiers: replaceStr,
-				MarkdownDescription: "SSH public key installed for the default user through cloud-init.",
+				MarkdownDescription: "SSH public key installed for the default user through cloud-init. Can be combined with `ssh_key_ids`.",
+			},
+			"ssh_key_ids": schema.ListAttribute{
+				Optional: true, ElementType: types.StringType,
+				PlanModifiers:       []planmodifier.List{listplanmodifier.RequiresReplace()},
+				MarkdownDescription: "Ids of keys from the tenant's SSH key store (`rso_ssh_key`) to install for the default user. Changing the list creates a new instance.",
 			},
 			"password": schema.StringAttribute{
 				Optional: true, Sensitive: true, PlanModifiers: replaceStr,
@@ -171,6 +178,16 @@ func (r *instanceResource) Create(ctx context.Context, req resource.CreateReques
 	for key, v := range map[string]types.String{"description": plan.Description, "sshKey": plan.SSHPublicKey, "password": plan.Password} {
 		if s := strPtr(v); s != nil {
 			input[key] = s
+		}
+	}
+	if !plan.SSHKeyIDs.IsNull() && !plan.SSHKeyIDs.IsUnknown() {
+		var ids []string
+		resp.Diagnostics.Append(plan.SSHKeyIDs.ElementsAs(ctx, &ids, false)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		if len(ids) > 0 {
+			input["sshKeyIds"] = ids
 		}
 	}
 	var out struct {

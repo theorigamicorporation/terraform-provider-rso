@@ -123,6 +123,39 @@ func TestExampleInstance(t *testing.T) {
 	}
 }
 
+func TestExampleSSHKey(t *testing.T) {
+	api := setup(t)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories,
+		Steps: []resource.TestStep{
+			{
+				Config: example(t, "ssh-key"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestMatchResourceAttr("rso_ssh_key.laptop", "fingerprint", regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)),
+					resource.TestCheckResourceAttr("rso_ssh_key.laptop", "key_type", "ssh-ed25519"),
+					resource.TestCheckResourceAttr("rso_ssh_key.laptop", "scope", "tenant"),
+					resource.TestCheckResourceAttr("rso_instance.vm", "ssh_key_ids.#", "1"),
+					resource.TestCheckResourceAttrPair("rso_instance.vm", "ssh_key_ids.0", "rso_ssh_key.laptop", "id"),
+				),
+			},
+			{
+				// The name changes in place; the key and the instance stay.
+				Config: strings.Replace(example(t, "ssh-key"), `"tf-example-laptop"`, `"tf-example-laptop-renamed"`, 1),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("rso_ssh_key.laptop", plancheck.ResourceActionUpdate),
+						plancheck.ExpectResourceAction("rso_instance.vm", plancheck.ResourceActionNoop),
+					},
+				},
+				Check: resource.TestCheckResourceAttr("rso_ssh_key.laptop", "name", "tf-example-laptop-renamed"),
+			},
+		},
+	})
+	if api != nil && (len(api.SSHKeys) != 0 || len(api.VMs) != 0) {
+		t.Fatalf("not destroyed: keys %v, vms %v", api.SSHKeys, api.VMs)
+	}
+}
+
 func TestExampleServiceAccount(t *testing.T) {
 	setup(t)
 	resource.Test(t, resource.TestCase{

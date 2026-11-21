@@ -57,7 +57,8 @@ output "instance_vmid" {
 - `description` (String) Free-text description.
 - `password` (String, Sensitive) Password for the default user through cloud-init. Prefer `ssh_public_key`.
 - `root_disk_gb` (Number) Root disk size in GiB. Default `20`. Can only grow.
-- `ssh_public_key` (String) SSH public key installed for the default user through cloud-init.
+- `ssh_key_ids` (List of String) Ids of keys from the tenant's SSH key store (`rso_ssh_key`) to install for the default user. Changing the list creates a new instance.
+- `ssh_public_key` (String) SSH public key installed for the default user through cloud-init. Can be combined with `ssh_key_ids`.
 
 ### Read-Only
 

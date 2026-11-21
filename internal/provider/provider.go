@@ -145,6 +145,7 @@ func (p *rsoProvider) Resources(_ context.Context) []func() resource.Resource {
 		NewIngressRouteResource,
 		NewSecretResource,
 		NewPostgresDatabaseResource,
+		NewSSHKeyResource,
 	}
 }
 
@@ -153,5 +154,6 @@ func (p *rsoProvider) DataSources(_ context.Context) []func() datasource.DataSou
 		NewInstanceTemplatesDataSource,
 		NewQuotaDataSource,
 		NewCostEstimateDataSource,
+		NewSSHKeyDataSource,
 	}
 }

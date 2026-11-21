@@ -46,6 +46,7 @@ Optional: `RSO_REGION`, `RSO_CLUSTER`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIE
 | `rso_external_service` | backend address and ports at the public edge |
 | `rso_ingress_route` | public HTTP(S) route to an external service, with a certificate |
 | `rso_secret` | secret in the tenant's namespace; content changes in place |
+| `rso_ssh_key` | SSH public key in the tenant's key store, installed on instances with `rso_instance.ssh_key_ids`; also a data source by name |
 
 | Data source | |
 | --- | --- |
@@ -55,7 +56,7 @@ Optional: `RSO_REGION`, `RSO_CLUSTER`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIE
 
 Reference: [`docs/`](docs/index.md). Runnable examples: [`examples/`](examples).
 
-**Platform compatibility.** `rso_secret` and `rso_postgres_database` update and delete through
+**Platform compatibility.** `rso_secret` and `rso_postgres_database` update and delete through `rso_ssh_key` and `rso_instance.ssh_key_ids` need the gateway release that carries the SSH key store.
 `updateSecret`, `deleteSecret`, `updatePostgresDatabase` and `deletePostgresDatabase`, which the
 platform gained in console-graphql #214 (the gateway release after v0.1.63). Against an older
 gateway, creating them works and changing or destroying them fails with an unknown-field error.
