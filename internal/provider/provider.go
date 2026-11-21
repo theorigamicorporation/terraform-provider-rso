@@ -144,10 +144,17 @@ func (p *rsoProvider) Configure(ctx context.Context, req provider.ConfigureReque
 
 func (p *rsoProvider) Resources(_ context.Context) []func() resource.Resource {
 	return []func() resource.Resource{
+		NewInstanceResource,
+		NewSSHKeyResource,
 	}
 }
 
 func (p *rsoProvider) DataSources(_ context.Context) []func() datasource.DataSource {
 	return []func() datasource.DataSource{
+		NewInstanceTemplatesDataSource,
+		NewQuotaDataSource,
+		NewCostEstimateDataSource,
+		NewSSHKeyDataSource,
+		NewQueuesDataSource,
 	}
 }
