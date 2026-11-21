@@ -163,8 +163,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		data(w, map[string]any{"deleteQemu": true})
 	case has("allQemuTemplates"):
 		data(w, map[string]any{"allQemuTemplates": map[string]any{"items": []map[string]any{
-			{"id": "9000", "name": "ubuntu-24.04", "description": "Ubuntu 24.04 LTS"},
-			{"id": "9001", "name": "debian-12", "description": "Debian 12"},
+			{"id": "ubuntu-26.04", "name": "ubuntu-26.04", "description": "Ubuntu 26.04"},
 		}}})
 	case has("allQemus"):
 		items := []map[string]any{}

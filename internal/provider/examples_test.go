@@ -197,7 +197,7 @@ func TestQuotaExceededSurfacesAsAPlanError(t *testing.T) {
 		Steps: []resource.TestStep{{
 			Config: `resource "rso_instance" "big" {
   name      = "big"
-  template  = "9000"
+  template  = "ubuntu-26.04"
   cpus      = 128
   memory_mb = 1024
 }`,

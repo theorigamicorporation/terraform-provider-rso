@@ -19,7 +19,7 @@ data "rso_instance_templates" "all" {}
 variable "template_name" {
   description = "Name of the OS template to clone."
   type        = string
-  default     = "ubuntu-24.04"
+  default     = "ubuntu-26.04"
 }
 
 variable "ssh_public_key" {
@@ -47,7 +47,7 @@ output "instance_vmid" {
 
 ### Read-Only
 
-- `by_name` (Map of String) Template id by template name, for `data.rso_instance_templates.all.by_name["ubuntu-24.04"]`.
+- `by_name` (Map of String) Template id by template name, for `data.rso_instance_templates.all.by_name["ubuntu-26.04"]`.
 - `templates` (List of Object) Every template with its `id`, `name` and `description`. (see [below for nested schema](#nestedatt--templates))
 
 <a id="nestedatt--templates"></a>

@@ -40,7 +40,7 @@ func (d *instanceTemplatesDataSource) Schema(_ context.Context, _ datasource.Sch
 			},
 			"by_name": schema.MapAttribute{
 				Computed: true, ElementType: types.StringType,
-				MarkdownDescription: "Template id by template name, for `data.rso_instance_templates.all.by_name[\"ubuntu-24.04\"]`.",
+				MarkdownDescription: "Template id by template name, for `data.rso_instance_templates.all.by_name[\"ubuntu-26.04\"]`.",
 			},
 		},
 	}

@@ -4,7 +4,7 @@ data "rso_instance_templates" "all" {}
 variable "template_name" {
   description = "Name of the OS template to clone."
   type        = string
-  default     = "ubuntu-24.04"
+  default     = "ubuntu-26.04"
 }
 
 variable "ssh_public_key" {
