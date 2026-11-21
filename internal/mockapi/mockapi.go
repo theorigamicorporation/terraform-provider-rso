@@ -335,7 +335,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 }
 
 func bucket(name string) map[string]any {
-	return map[string]any{"name": name, "bucket": "tmock0001-" + name, "endpoint": "https://s3.example.test", "region": "us-east-1"}
+	return map[string]any{"name": name, "bucket": "tmock0001-" + name, "endpoint": "https://s3.example.test", "region": "bg-central-1"}
 }
 
 func registry(name string) map[string]any {

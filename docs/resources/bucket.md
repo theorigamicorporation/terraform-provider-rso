@@ -3,12 +3,12 @@
 page_title: "rso_bucket Resource - rso"
 subcategory: ""
 description: |-
-  An S3-compatible object storage bucket. Use it with any S3 client through endpoint, with path-style addressing and an rso_bucket_key. A bucket must be empty before it can be destroyed.
+  An S3-compatible object storage bucket. Its name on the S3 endpoint is bucket, not name: use bucket, endpoint and region with any S3 client, with path-style addressing and an rso_bucket_key. Buckets are created and destroyed only through this resource or the console, not with an S3 client. A bucket must be empty before it can be destroyed.
 ---
 
 # rso_bucket (Resource)
 
-An S3-compatible object storage bucket. Use it with any S3 client through `endpoint`, with path-style addressing and an `rso_bucket_key`. A bucket must be empty before it can be destroyed.
+An S3-compatible object storage bucket. Its name on the S3 endpoint is `bucket`, not `name`: use `bucket`, `endpoint` and `region` with any S3 client, with path-style addressing and an `rso_bucket_key`. Buckets are created and destroyed only through this resource or the console, not with an S3 client. A bucket must be empty before it can be destroyed.
 
 ## Example Usage
 
@@ -22,10 +22,15 @@ resource "rso_bucket_key" "ci" {
   name = "tf-example-ci"
 }
 
-# Point any S3 client at these, with path-style addressing:
-#   aws --endpoint-url <endpoint> s3 ls s3://<bucket>
+# Point any S3 client at these, with path-style addressing. `bucket` is the
+# real name on the endpoint (the name above with your tenant's prefix):
+#   AWS_DEFAULT_REGION=<region> aws --endpoint-url <endpoint> s3 ls s3://<bucket>/
 output "bucket" {
   value = rso_bucket.assets.bucket
+}
+
+output "region" {
+  value = rso_bucket.assets.region
 }
 
 output "endpoint" {
@@ -47,14 +52,14 @@ output "secret_access_key" {
 
 ### Required
 
-- `name` (String) Short name, unique within the tenant: 3-40 lowercase letters, digits and dashes. Changing it creates a new bucket.
+- `name` (String) Display name, unique within the tenant: 3-40 lowercase letters, digits and dashes. S3 clients do not know this name; see `bucket`. Changing it creates a new bucket.
 
 ### Read-Only
 
-- `bucket` (String) Full bucket name to use with S3 clients (the short name with the tenant's prefix).
+- `bucket` (String) The real bucket name on the S3 endpoint: `name` with the tenant's prefix. Use this with S3 clients.
 - `endpoint` (String) S3 endpoint URL.
 - `id` (String) The ID of this resource.
-- `region` (String) Region to configure in S3 clients.
+- `region` (String) Region to configure in S3 clients. It names where the storage is; the endpoint has a single region.
 
 ## Import
 

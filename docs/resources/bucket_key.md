@@ -3,12 +3,12 @@
 page_title: "rso_bucket_key Resource - rso"
 subcategory: ""
 description: |-
-  An S3 access key for the tenant's buckets. It can read and write every bucket of the tenant and nothing else. The secret is returned once, at creation, and stored in state.
+  An S3 access key for the tenant's buckets. It can read and write the objects in every bucket of the tenant and nothing else; it cannot create or delete buckets. The secret is returned once, at creation, and stored in state.
 ---
 
 # rso_bucket_key (Resource)
 
-An S3 access key for the tenant's buckets. It can read and write every bucket of the tenant and nothing else. The secret is returned once, at creation, and stored in state.
+An S3 access key for the tenant's buckets. It can read and write the objects in every bucket of the tenant and nothing else; it cannot create or delete buckets. The secret is returned once, at creation, and stored in state.
 
 ## Example Usage
 
@@ -22,10 +22,15 @@ resource "rso_bucket_key" "ci" {
   name = "tf-example-ci"
 }
 
-# Point any S3 client at these, with path-style addressing:
-#   aws --endpoint-url <endpoint> s3 ls s3://<bucket>
+# Point any S3 client at these, with path-style addressing. `bucket` is the
+# real name on the endpoint (the name above with your tenant's prefix):
+#   AWS_DEFAULT_REGION=<region> aws --endpoint-url <endpoint> s3 ls s3://<bucket>/
 output "bucket" {
   value = rso_bucket.assets.bucket
+}
+
+output "region" {
+  value = rso_bucket.assets.region
 }
 
 output "endpoint" {

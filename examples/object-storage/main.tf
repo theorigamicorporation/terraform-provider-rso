@@ -7,10 +7,15 @@ resource "rso_bucket_key" "ci" {
   name = "tf-example-ci"
 }
 
-# Point any S3 client at these, with path-style addressing:
-#   aws --endpoint-url <endpoint> s3 ls s3://<bucket>
+# Point any S3 client at these, with path-style addressing. `bucket` is the
+# real name on the endpoint (the name above with your tenant's prefix):
+#   AWS_DEFAULT_REGION=<region> aws --endpoint-url <endpoint> s3 ls s3://<bucket>/
 output "bucket" {
   value = rso_bucket.assets.bucket
+}
+
+output "region" {
+  value = rso_bucket.assets.region
 }
 
 output "endpoint" {

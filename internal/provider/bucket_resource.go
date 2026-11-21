@@ -34,18 +34,20 @@ func (r *bucketResource) Metadata(_ context.Context, req resource.MetadataReques
 func (r *bucketResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	keep := []planmodifier.String{stringplanmodifier.UseStateForUnknown()}
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "An S3-compatible object storage bucket. Use it with any S3 client through `endpoint`, " +
-			"with path-style addressing and an `rso_bucket_key`. A bucket must be empty before it can be destroyed.",
+		MarkdownDescription: "An S3-compatible object storage bucket. Its name on the S3 endpoint is `bucket`, not `name`: use `bucket`, " +
+			"`endpoint` and `region` with any S3 client, with path-style addressing and an `rso_bucket_key`. " +
+			"Buckets are created and destroyed only through this resource or the console, not with an S3 client. " +
+			"A bucket must be empty before it can be destroyed.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{Computed: true, PlanModifiers: keep},
 			"name": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Short name, unique within the tenant: 3-40 lowercase letters, digits and dashes. Changing it creates a new bucket.",
+				MarkdownDescription: "Display name, unique within the tenant: 3-40 lowercase letters, digits and dashes. S3 clients do not know this name; see `bucket`. Changing it creates a new bucket.",
 				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
 			},
-			"bucket":   schema.StringAttribute{Computed: true, PlanModifiers: keep, MarkdownDescription: "Full bucket name to use with S3 clients (the short name with the tenant's prefix)."},
+			"bucket":   schema.StringAttribute{Computed: true, PlanModifiers: keep, MarkdownDescription: "The real bucket name on the S3 endpoint: `name` with the tenant's prefix. Use this with S3 clients."},
 			"endpoint": schema.StringAttribute{Computed: true, PlanModifiers: keep, MarkdownDescription: "S3 endpoint URL."},
-			"region":   schema.StringAttribute{Computed: true, PlanModifiers: keep, MarkdownDescription: "Region to configure in S3 clients."},
+			"region":   schema.StringAttribute{Computed: true, PlanModifiers: keep, MarkdownDescription: "Region to configure in S3 clients. It names where the storage is; the endpoint has a single region."},
 		},
 	}
 }
@@ -157,8 +159,8 @@ func (r *bucketKeyResource) Metadata(_ context.Context, req resource.MetadataReq
 func (r *bucketKeyResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	keep := []planmodifier.String{stringplanmodifier.UseStateForUnknown()}
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "An S3 access key for the tenant's buckets. It can read and write every bucket of the tenant " +
-			"and nothing else. The secret is returned once, at creation, and stored in state.",
+		MarkdownDescription: "An S3 access key for the tenant's buckets. It can read and write the objects in every bucket of the tenant " +
+			"and nothing else; it cannot create or delete buckets. The secret is returned once, at creation, and stored in state.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{Computed: true, PlanModifiers: keep},
 			"name": schema.StringAttribute{
