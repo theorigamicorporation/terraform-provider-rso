@@ -36,7 +36,7 @@ resource "rso_ssh_key" "ci" {
 
 ### Optional
 
-- `scope` (String) `tenant` (default): every member can install it. `personal`: only the account that added it. Changing it creates a new key.
+- `scope` (String) `tenant` (default): every member can install it; adding it needs the `sshKeys.manage` permission. `personal`: only the account that added it. Changing it creates a new key.
 
 ### Read-Only
 

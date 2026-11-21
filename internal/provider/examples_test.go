@@ -156,6 +156,41 @@ func TestExampleSSHKey(t *testing.T) {
 	}
 }
 
+// A personal key goes through its own operations, never the shared ones.
+func TestPersonalSSHKey(t *testing.T) {
+	api := setup(t)
+	if api == nil {
+		t.Skip("mock only: asserts which operations were called")
+	}
+	key := regexp.MustCompile(`default\s+= "(ssh-ed25519 [^"]+)"`).FindStringSubmatch(example(t, "ssh-key"))[1]
+	config := func(name string) string {
+		return fmt.Sprintf(`
+resource "rso_ssh_key" "mine" {
+  name       = %q
+  scope      = "personal"
+  public_key = %q
+}`, name, key)
+	}
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories,
+		Steps: []resource.TestStep{
+			{Config: config("mine"), Check: resource.TestCheckResourceAttr("rso_ssh_key.mine", "scope", "personal")},
+			{Config: config("mine-renamed"), Check: resource.TestCheckResourceAttr("rso_ssh_key.mine", "name", "mine-renamed")},
+		},
+	})
+	called := " " + strings.Join(api.Requests, " ") + " "
+	for _, op := range []string{"addPersonalSshKey", "renamePersonalSshKey", "deletePersonalSshKey"} {
+		if !strings.Contains(called, " "+op+" ") {
+			t.Fatalf("%s was not called: %s", op, called)
+		}
+	}
+	for _, op := range []string{"addSshKey", "renameSshKey", "deleteSshKey"} {
+		if strings.Contains(called, " "+op+" ") {
+			t.Fatalf("%s must not be called for a personal key: %s", op, called)
+		}
+	}
+}
+
 func TestExampleServiceAccount(t *testing.T) {
 	setup(t)
 	resource.Test(t, resource.TestCase{

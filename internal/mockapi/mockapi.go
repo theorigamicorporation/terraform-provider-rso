@@ -262,7 +262,11 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 
 	// ---- SSH keys
-	case has("addSshKey"):
+	case has("addSshKey"), has("addPersonalSshKey"):
+		addOp, addScope := "addSshKey", "TENANT"
+		if strings.Contains(req.Query, "addPersonalSshKey") {
+			addOp, addScope = "addPersonalSshKey", "PERSONAL"
+		}
 		line := strings.Fields(str(input, "publicKey"))
 		if strings.Contains(str(input, "publicKey"), "PRIVATE KEY") || len(line) < 2 {
 			gqlError(w, "VALIDATION_ERROR", "Invalid SSH key")
@@ -283,26 +287,39 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		s.nextKeyID++
 		id := fmt.Sprintf("00000000-0000-4000-8000-%012d", s.nextKeyID)
-		scope := str(input, "scope")
-		if scope == "" {
-			scope = "TENANT"
-		}
 		s.SSHKeys[id] = map[string]any{
-			"id": id, "name": str(input, "name"), "scope": scope, "keyType": line[0],
+			"id": id, "name": str(input, "name"), "scope": addScope, "keyType": line[0],
 			"fingerprint": fingerprint, "publicKey": line[0] + " " + line[1], "usable": true,
 		}
-		data(w, map[string]any{"addSshKey": s.SSHKeys[id]})
-	case has("renameSshKey"):
+		data(w, map[string]any{addOp: s.SSHKeys[id]})
+	case has("renameSshKey"), has("renamePersonalSshKey"):
 		k, ok := s.SSHKeys[str(v, "id")]
 		if !ok {
 			gqlError(w, "NOT_FOUND", "SSH key not found")
 			return
 		}
+		// The shared operations do not reach a personal key, nor the other way round.
+		renameOp := "renameSshKey"
+		if strings.Contains(req.Query, "renamePersonalSshKey") {
+			renameOp = "renamePersonalSshKey"
+		}
+		if (k["scope"] == "PERSONAL") != (renameOp == "renamePersonalSshKey") {
+			gqlError(w, "NOT_FOUND", "SSH key not found")
+			return
+		}
 		k["name"] = str(v, "name")
-		data(w, map[string]any{"renameSshKey": k})
-	case has("deleteSshKey"):
+		data(w, map[string]any{renameOp: k})
+	case has("deleteSshKey"), has("deletePersonalSshKey"):
+		deleteOp := "deleteSshKey"
+		if strings.Contains(req.Query, "deletePersonalSshKey") {
+			deleteOp = "deletePersonalSshKey"
+		}
+		if k, ok := s.SSHKeys[str(v, "id")]; ok && (k["scope"] == "PERSONAL") != (deleteOp == "deletePersonalSshKey") {
+			gqlError(w, "NOT_FOUND", "SSH key not found")
+			return
+		}
 		delete(s.SSHKeys, str(v, "id"))
-		data(w, map[string]any{"deleteSshKey": true})
+		data(w, map[string]any{deleteOp: true})
 	case has("sshKeys"):
 		items := []map[string]any{}
 		for _, k := range s.SSHKeys {
