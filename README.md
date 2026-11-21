@@ -56,10 +56,11 @@ Optional: `RSO_REGION`, `RSO_CLUSTER`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIE
 
 Reference: [`docs/`](docs/index.md). Runnable examples: [`examples/`](examples).
 
-**Platform compatibility.** `rso_secret` and `rso_postgres_database` update and delete through `rso_ssh_key` and `rso_instance.ssh_key_ids` need the gateway release that carries the SSH key store.
+**Platform compatibility.** `rso_secret` and `rso_postgres_database` update and delete through
 `updateSecret`, `deleteSecret`, `updatePostgresDatabase` and `deletePostgresDatabase`, which the
 platform gained in console-graphql #214 (the gateway release after v0.1.63). Against an older
 gateway, creating them works and changing or destroying them fails with an unknown-field error.
+`rso_ssh_key` and `rso_instance.ssh_key_ids` need the gateway release that carries the SSH key store.
 
 ## Development
 
