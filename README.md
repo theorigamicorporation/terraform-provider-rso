@@ -86,3 +86,33 @@ Tag `vX.Y.Z`; the release workflow builds and signs with GoReleaser (needs `GPG_
 ## License
 
 MIT. Use, modify and redistribute it however you like; see [LICENSE](LICENSE).
+
+## `rso`: signing in to a Kubernetes cluster
+
+`cmd/rso` is a small helper that kubectl runs to get a credential for one of
+your Kubernetes clusters. A cluster's kubeconfig (console: *Download
+kubeconfig (signs in on demand)*, or `rso kubernetes kubeconfig`) holds no
+secret; it runs
+
+```
+rso kubernetes token --cluster=<name> --tenant=<tenant>
+```
+
+which signs in to the platform and asks for a token for that cluster. The
+token lasts 15 minutes by default (at most an hour) and carries the rights
+the signed-in account has in the tenant at that moment. Nothing long-lived is
+ever stored on your machine.
+
+```
+go install github.com/theorigamicorporation/terraform-provider-rso/cmd/rso@latest
+
+export RSO_SERVICE_ACCOUNT_NAME=...      # or RSO_ACCESS_TOKEN=<token of your own account>
+export RSO_SERVICE_ACCOUNT_SECRET=...
+rso kubernetes kubeconfig --cluster=prod --tenant=<tenant> > prod.kubeconfig
+KUBECONFIG=prod.kubeconfig kubectl get nodes
+```
+
+Credentials are read from the same variables as the provider. A token that is
+still good for a minute is reused from a private cache
+(`$RSO_CACHE_DIR`, default the user cache directory; `RSO_NO_CACHE=1` turns it
+off). Needs a gateway with tenant Kubernetes clusters (console-graphql #223).
