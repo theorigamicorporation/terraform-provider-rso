@@ -145,7 +145,9 @@ func (p *rsoProvider) Configure(ctx context.Context, req provider.ConfigureReque
 func (p *rsoProvider) Resources(_ context.Context) []func() resource.Resource {
 	return []func() resource.Resource{
 		NewAppResource,
+		NewPostgresClusterResource,
 		NewInstanceResource,
+		NewPostgresDatabaseResource,
 		NewSSHKeyResource,
 		NewScheduledJobResource,
 	}
