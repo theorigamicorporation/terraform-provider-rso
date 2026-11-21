@@ -69,3 +69,7 @@ Requests that exceed a tenant quota fail at apply with the API's `QUOTA_EXCEEDED
 
 Tag `vX.Y.Z`; the release workflow builds and signs with GoReleaser (needs `GPG_PRIVATE_KEY` and
 `GPG_PASSPHRASE` repository secrets) in the layout the Terraform Registry expects.
+
+## License
+
+MIT. Use, modify and redistribute it however you like; see [LICENSE](LICENSE).
