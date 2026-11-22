@@ -192,8 +192,8 @@ github.com/stretchr/testify v1.5.1/go.mod h1:5W2xD1RspED5o8YsWQXVCued0rvSQ+mT+I5
 github.com/stretchr/testify v1.7.2/go.mod h1:R6va5+xMeoiuVRoj+gSkQ7d3FALtqAAGI1FQKckRals=
 github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu7U=
 github.com/stretchr/testify v1.11.1/go.mod h1:wZwfW3scLgRK+23gO65QZefKpKQRnfz6sD981Nm4B6U=
-github.com/theorigamicorporation/rsodev-go v1.6.1-0.20261122164150-09c23d43276d h1:S702UknqP57N877TmRRqmdsDmgY6usCiirMP0VX99GQ=
-github.com/theorigamicorporation/rsodev-go v1.6.1-0.20261122164150-09c23d43276d/go.mod h1:V0UJxofuZ+o3PxfSeOdcH3q+HBxiRwAl4LD7pACw3Mc=
+github.com/theorigamicorporation/rsodev-go v1.6.1-0.20261122164150-ff23fdb6ae7a h1:oIydcuJDGPAoRv9YiEibZCvNgckxqFK+WfIviLmcVM4=
+github.com/theorigamicorporation/rsodev-go v1.6.1-0.20261122164150-ff23fdb6ae7a/go.mod h1:V0UJxofuZ+o3PxfSeOdcH3q+HBxiRwAl4LD7pACw3Mc=
 github.com/vmihailenco/msgpack v3.3.3+incompatible/go.mod h1:fy3FlTQTDXWkZ7Bh6AcGMlsjHatGryHQYUTf1ShIgkk=
 github.com/vmihailenco/msgpack v4.0.4+incompatible h1:dSLoQfGFAo3F6OoNhwUmLwVgaUXK79GlxNBwueZn0xI=
 github.com/vmihailenco/msgpack v4.0.4+incompatible/go.mod h1:fy3FlTQTDXWkZ7Bh6AcGMlsjHatGryHQYUTf1ShIgkk=
