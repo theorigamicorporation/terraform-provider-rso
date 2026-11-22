@@ -1,0 +1,166 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# While the repository is private, jobs run on the self-hosted runner named in
+# the PRIVATE_RUNNER repository variable; once public they use GitHub-hosted
+# runners. Self-hosted runners are
+# never used for a public repository.
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_PRIVATE_TOKEN: ${{ secrets.GO_PRIVATE_TOKEN }}
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ${{ github.event.repository.private && vars.PRIVATE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          golangci-lint: "true"
+      - run: just lint
+      - name: go mod tidy is clean
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+
+  unit:
+    name: Unit tests
+    runs-on: ${{ github.event.repository.private && vars.PRIVATE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - run: just build
+      - run: just test
+
+  docs:
+    name: Docs are up to date
+    runs-on: ${{ github.event.repository.private && vars.PRIVATE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          terraform: pinned
+      - run: just docs-check
+
+  acceptance-terraform:
+    name: "Acceptance: Terraform ${{ matrix.terraform }}"
+    needs: unit
+    runs-on: ${{ github.event.repository.private && vars.PRIVATE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # "pinned" is the version in .tool-versions; the rest are older
+        # releases we still support.
+        terraform: [pinned, "1.15.9", "1.13.5"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        id: setup
+        with:
+          terraform: ${{ matrix.terraform }}
+      - run: terraform version
+      - run: just testacc-terraform -v
+
+  acceptance-tofu:
+    name: "Acceptance: OpenTofu ${{ matrix.tofu }}"
+    needs: unit
+    runs-on: ${{ github.event.repository.private && vars.PRIVATE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        tofu: [pinned, "1.12.12", "1.11.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          tofu: ${{ matrix.tofu }}
+      - run: tofu version
+      - run: just testacc-tofu -v
+
+  coverage:
+    name: Coverage
+    needs: unit
+    permissions:
+      # Only to publish the coverage badge to the "badges" branch on main.
+      contents: write
+    runs-on: ${{ github.event.repository.private && vars.PRIVATE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          terraform: pinned
+      - run: just cover 70 | tee cover.txt
+      - name: Coverage summary
+        if: always()
+        run: |
+          {
+            echo "### Coverage of internal/..."
+            echo
+            echo '```'
+            go tool cover -func=coverage.out | sort -k3 -n | head -n 25
+            echo '...'
+            go tool cover -func=coverage.out | tail -n 1
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish coverage badge
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          pct="$(go tool cover -func=coverage.out | awk '/^total:/ {sub("%", "", $3); print $3}')"
+          color="$(awk -v p="$pct" 'BEGIN { if (p >= 90) print "brightgreen"; else if (p >= 80) print "green"; else if (p >= 70) print "yellow"; else print "red" }')"
+          remote="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          dir="$(mktemp -d)"
+          if git ls-remote --exit-code "$remote" badges >/dev/null 2>&1; then
+            git clone -q --depth 1 --branch badges "$remote" "$dir"
+          else
+            git -C "$dir" init -q -b badges
+          fi
+          printf '{"schemaVersion":1,"label":"coverage","message":"%s%%","color":"%s"}\n' "$pct" "$color" > "$dir/coverage.json"
+          cd "$dir"
+          git add coverage.json
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "Coverage ${pct}%"
+          git push -q "$remote" HEAD:badges
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage
+          path: |
+            coverage.out
+            coverage.html
+
+  release-check:
+    name: Release config
+    runs-on: ${{ github.event.repository.private && vars.PRIVATE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          goreleaser: "true"
+      # The full cross-platform build runs in the release workflow; here one
+      # platform is enough to prove the config builds.
+      - run: just release-check false
