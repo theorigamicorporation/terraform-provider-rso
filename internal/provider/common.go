@@ -37,13 +37,6 @@ func stringOrNull(v string) types.String {
 	return types.StringValue(v)
 }
 
-// optionalString sets key in m when the attribute has a value.
-func optionalString(m map[string]any, key string, v types.String) {
-	if !v.IsNull() && !v.IsUnknown() && v.ValueString() != "" {
-		m[key] = v.ValueString()
-	}
-}
-
 // strPtr is the value for an optional API argument: nil when unset.
 func strPtr(v types.String) any {
 	if v.IsNull() || v.IsUnknown() || v.ValueString() == "" {
