@@ -21,6 +21,8 @@ just testacc             # acceptance tests with Terraform and OpenTofu
 just testacc-terraform -run TestAccQueue   # one test, one CLI
 just cover               # coverage over internal/..., fails below the threshold
 just docs                # regenerate docs/ after schema or example changes
+just docs-check          # fail if docs/ is out of date
+just release-check       # goreleaser check and a snapshot build without signing
 ```
 
 Commit the regenerated `docs/` with your change; CI fails when they drift.
@@ -29,13 +31,16 @@ Commit the regenerated `docs/` with your change; CI fails when they drift.
 
 | Path | What lives there |
 | --- | --- |
-| `internal/client` | GraphQL client: sign-in, requests, error mapping |
 | `internal/provider` | The provider, one `resource_<name>.go` per resource with its `resource_<name>_test.go`, data sources in `data_sources.go` |
 | `internal/fakerso` | In-memory stand-in for the RSO API, used by the acceptance tests and `just fake-server` |
 | `cmd/fake-rso` | Runs the fake API on a local port |
-| `cmd/rso` | Sign-in helper `kubectl` runs for a cluster credential |
 | `examples/` | Runnable configurations; `examples/resources/<name>/` feeds the generated docs |
 | `templates/` | Templates for the generated docs |
+| `openspec/` | Specifications of what the provider does; changes start as an OpenSpec proposal |
+
+Sign-in, transport and the typed platform operations live in the Go SDK,
+[`rsodev-go`](https://github.com/theorigamicorporation/rsodev-go) (`platform`
+package).
 
 ## Tests
 
@@ -81,3 +86,13 @@ those in place `terraform plan` and `tofu plan` use your local build. Use
 - Examples and tests must use example values (`example.com`, documentation
   addresses) and never real keys, tokens or tenant names.
 - Add a line to `CHANGELOG.md` under "Unreleased".
+- Commits follow [Conventional Commits](https://www.conventionalcommits.org/)
+  (`feat:`, `fix:`, `docs:`, `ci:`, `chore:`).
+
+## Releases
+
+A maintainer tags `vX.Y.Z` on `main`. The release workflow builds the zips
+for every platform, writes the `SHA256SUMS` file, signs it with the project's
+GPG key and attaches the registry manifest. The Terraform Registry and the
+OpenTofu Registry both read that GitHub release. Move the "Unreleased" entries
+in `CHANGELOG.md` under the new version before tagging.

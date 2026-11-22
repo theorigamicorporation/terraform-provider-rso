@@ -11,15 +11,16 @@ permissions:
 
 # While the repository is private, jobs run on the self-hosted runner named in
 # the PRIVATE_RUNNER repository variable; once public they use GitHub-hosted
-# runners. Self-hosted runners are
-# never used for a public repository.
+# runners. Self-hosted runners are never used for a public repository.
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# rsodev-go is still a private module. GO_PRIVATE_TOKEN, or else the
+# organisation's GH_TOKEN, lets Go fetch it. Drop this once the SDK is public.
 env:
-  GO_PRIVATE_TOKEN: ${{ secrets.GO_PRIVATE_TOKEN }}
+  GO_PRIVATE_TOKEN: ${{ secrets.GO_PRIVATE_TOKEN || secrets.GH_TOKEN }}
 
 jobs:
   lint:

@@ -1,5 +1,5 @@
 // Copyright (c) The Origami Corporation
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Proprietary
 
 package provider
 
@@ -9,6 +9,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/theorigamicorporation/rsodev-go/platform"
@@ -143,7 +144,7 @@ func (d *quotaDataSource) Read(ctx context.Context, _ datasource.ReadRequest, re
 		remaining[q.Resource] = types.Float64Value(left)
 	}
 	var model quotaModel
-	var diags = resp.Diagnostics
+	var diags diag.Diagnostics
 	model.Used, diags = types.MapValue(types.Float64Type, used)
 	resp.Diagnostics.Append(diags...)
 	model.Limit, diags = types.MapValue(types.Float64Type, limit)

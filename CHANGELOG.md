@@ -23,6 +23,10 @@ First release.
 - Access: `rso_service_account`, `rso_iam_role`, `rso_resource_labels`.
 - Data sources: `rso_instance_templates`, `rso_quota`, `rso_cost_estimate`,
   `rso_queues`, `rso_ssh_key`.
-- Import for every resource whose state can be read back from the platform.
+- Import for every resource whose state can be read back from the platform,
+  documented with an `import` block and a `terraform import` command.
 - An in-memory API (`internal/fakerso`, `just fake-server`) that the
   acceptance tests and the examples run against.
+- Release assets for the Terraform Registry and the OpenTofu Registry: zips
+  per platform, a GPG-signed `SHA256SUMS` file and the registry manifest
+  (plugin protocol 6).

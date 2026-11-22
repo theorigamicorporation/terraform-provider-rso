@@ -1,5 +1,5 @@
 // Copyright (c) The Origami Corporation
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Proprietary
 
 package provider_test
 
@@ -21,6 +21,12 @@ func TestAccApp(t *testing.T) {
 					resource.TestCheckResourceAttr("rso_app.hello", "min_scale", "1"),
 					resource.TestMatchResourceAttr("rso_app.hello", "url", regexp.MustCompile(`^https://`)),
 				),
+			},
+			{
+				ResourceName: "rso_app.hello", ImportState: true, ImportStateVerify: true,
+				// Only the name, image and URL of an app are read back; the
+				// rest comes from the configuration.
+				ImportStateVerifyIgnore: []string{"port", "env", "cpu_request", "memory_request", "cpu_limit", "memory_limit", "min_scale", "max_scale"},
 			},
 		},
 	})

@@ -1,5 +1,5 @@
 // Copyright (c) The Origami Corporation
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Proprietary
 
 package provider
 
@@ -148,7 +148,7 @@ func (r *queueWebhookResource) Read(ctx context.Context, req resource.ReadReques
 	state.ID = state.Name
 	state.Topic, state.Queue = stringOrNull(w.Topic), stringOrNull(w.Queue)
 	// The platform reports "#" for an unset filter; keep an unset one unset.
-	if !(state.Filter.IsNull() && w.Filter == "#") {
+	if !state.Filter.IsNull() || w.Filter != "#" {
 		state.Filter = stringOrNull(w.Filter)
 	}
 	state.URL = types.StringValue(w.URL)

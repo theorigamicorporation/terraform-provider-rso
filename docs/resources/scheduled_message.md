@@ -51,6 +51,17 @@ resource "rso_scheduled_message" "reindex" {
 
 Import is supported using the following syntax:
 
+In Terraform v1.5.0 and later, the [`import` block](https://developer.hashicorp.com/terraform/language/import) can be used with the `id` attribute, for example:
+
+```terraform
+import {
+  to = rso_scheduled_message.reindex
+  id = "nightly-reindex"
+}
+```
+
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
 ```shell
 # Import a scheduled message by its name.
 terraform import rso_scheduled_message.reindex nightly-reindex

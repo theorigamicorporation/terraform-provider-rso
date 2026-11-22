@@ -43,6 +43,17 @@ resource "rso_iam_role" "queue_publisher" {
 
 Import is supported using the following syntax:
 
+In Terraform v1.5.0 and later, the [`import` block](https://developer.hashicorp.com/terraform/language/import) can be used with the `id` attribute, for example:
+
+```terraform
+import {
+  to = rso_iam_role.queue_publisher
+  id = "queue-publisher"
+}
+```
+
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
 ```shell
 # Import a custom role by its name.
 terraform import rso_iam_role.queue_publisher queue-publisher

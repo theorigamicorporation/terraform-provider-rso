@@ -1,5 +1,5 @@
 // Copyright (c) The Origami Corporation
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Proprietary
 
 // Package fakerso is an in-memory stand-in for the RSO gateway, enough for the
 // provider's acceptance tests and for trying the examples without an account.
@@ -17,6 +17,10 @@ import (
 	"strings"
 	"sync"
 )
+
+// apiErrorMessage is the message the platform sends with its errors, spelling
+// included.
+const apiErrorMessage = "API Error occured" //nolint:misspell // copied from the platform
 
 type Server struct {
 	*httptest.Server
@@ -87,7 +91,7 @@ func data(w http.ResponseWriter, v any) { _ = json.NewEncoder(w).Encode(map[stri
 
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") == "" || r.Header.Get("X-Tenant") == "" {
-		gqlError(w, "AUTHENTICATION_ERROR", "API Error occured")
+		gqlError(w, "AUTHENTICATION_ERROR", apiErrorMessage)
 		return
 	}
 	var req struct {
@@ -158,7 +162,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	case has("createExternalService"):
 		name := str(input, "name")
 		if _, ok := s.ExternalServices[name]; ok {
-			gqlError(w, "409", "API Error occured")
+			gqlError(w, "409", apiErrorMessage)
 			return
 		}
 		s.ExternalServices[name] = input
@@ -170,7 +174,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		if in, ok := s.ExternalServices[str(v, "id")]; ok {
 			data(w, map[string]any{"externalService": in})
 		} else {
-			gqlError(w, "404", "API Error occured")
+			gqlError(w, "404", apiErrorMessage)
 		}
 	case has("createIngressRoute"):
 		name := str(input, "name")
@@ -180,7 +184,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			for _, svc := range services {
 				id, _ := svc.(map[string]any)["externalServiceId"].(string)
 				if _, ok := s.ExternalServices[id]; !ok {
-					gqlError(w, "404", "API Error occured")
+					gqlError(w, "404", apiErrorMessage)
 					return
 				}
 			}
@@ -194,7 +198,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		if in, ok := s.IngressRoutes[str(v, "id")]; ok {
 			data(w, map[string]any{"ingressRoute": in})
 		} else {
-			gqlError(w, "404", "API Error occured")
+			gqlError(w, "404", apiErrorMessage)
 		}
 
 	// ---- secrets
@@ -393,18 +397,20 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	case has("resizeQemuDisk"):
 		data(w, map[string]any{"resizeQemuDisk": true})
 	case has("resizeQemu"):
-		id := int64(input["vmid"].(float64))
-		if vm, ok := s.VMs[id]; ok {
+		id, _ := input["vmid"].(float64)
+		if vm, ok := s.VMs[int64(id)]; ok {
 			vm["cores"], vm["memory"] = input["cpus"], input["memory"]
 		}
 		data(w, map[string]any{"resizeQemu": true})
 	case has("stopQemu"):
-		if vm, ok := s.VMs[int64(v["id"].(float64))]; ok {
+		id, _ := v["id"].(float64)
+		if vm, ok := s.VMs[int64(id)]; ok {
 			vm["status"] = "stopped"
 		}
 		data(w, map[string]any{"stopQemu": true})
 	case has("deleteQemu"):
-		delete(s.VMs, int64(v["id"].(float64)))
+		id, _ := v["id"].(float64)
+		delete(s.VMs, int64(id))
 		data(w, map[string]any{"deleteQemu": true})
 	case has("allQemuTemplates"):
 		data(w, map[string]any{"allQemuTemplates": map[string]any{"items": []map[string]any{

@@ -51,3 +51,24 @@ output "postgres_host" {
 - `host` (String) In-cluster host name of the read-write service.
 - `id` (String) The ID of this resource.
 - `phase` (String) Cluster phase reported by the operator.
+
+## Import
+
+Import is supported using the following syntax:
+
+In Terraform v1.5.0 and later, the [`import` block](https://developer.hashicorp.com/terraform/language/import) can be used with the `id` attribute, for example:
+
+```terraform
+import {
+  to = rso_postgres_cluster.db
+  id = "tf-example-db"
+}
+```
+
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
+```shell
+# Import a cluster by its name. Requests and limits are not read back and come
+# from the configuration on the next apply.
+terraform import rso_postgres_cluster.db tf-example-db
+```
