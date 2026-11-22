@@ -1,5 +1,5 @@
 // Copyright (c) The Origami Corporation
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Proprietary
 
 // Package fakerso is an in-memory stand-in for the RSO gateway, enough for the
 // provider's acceptance tests and for trying the examples without an account.

@@ -23,7 +23,7 @@ Manage RSO cloud resources as code: instances, apps, scheduled jobs, PostgreSQL,
 <a href="https://github.com/theorigamicorporation/terraform-provider-rso/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/theorigamicorporation/terraform-provider-rso?style=flat-square&sort=semver"></a>
 <a href="https://registry.terraform.io/providers/theorigamicorporation/rso/latest"><img alt="Terraform Registry" src="https://img.shields.io/badge/Terraform-Registry-7B42BC?style=flat-square&logo=terraform&logoColor=white"></a>
 <a href="https://search.opentofu.org/provider/theorigamicorporation/rso/latest"><img alt="OpenTofu Registry" src="https://img.shields.io/badge/OpenTofu-Registry-FFDA18?style=flat-square&logo=opentofu&logoColor=black"></a>
-<a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/github/license/theorigamicorporation/terraform-provider-rso?style=flat-square"></a>
+<a href="LICENSE"><img alt="License: proprietary" src="https://img.shields.io/badge/license-proprietary-lightgrey?style=flat-square"></a>
 </p>
 
 </div>
@@ -414,7 +414,7 @@ described in [SECURITY.md](SECURITY.md). This project follows the
 
 ## License
 
-[MIT](LICENSE)
+Proprietary. Copyright (c) 2026 The Origami Corporation. All rights reserved. See [LICENSE](LICENSE).
 
 <div align="center">
 <br>
