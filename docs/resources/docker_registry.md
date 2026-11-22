@@ -36,3 +36,23 @@ output "registry_domain" {
 - `domain` (String) Hostname to push to and pull from.
 - `id` (String) The ID of this resource.
 - `status` (String) `READY` or `ERROR`.
+
+## Import
+
+Import is supported using the following syntax:
+
+In Terraform v1.5.0 and later, the [`import` block](https://developer.hashicorp.com/terraform/language/import) can be used with the `id` attribute, for example:
+
+```terraform
+import {
+  to = rso_docker_registry.images
+  id = "tf-example-images"
+}
+```
+
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
+```shell
+# Import a registry by its name.
+terraform import rso_docker_registry.images tf-example-images
+```

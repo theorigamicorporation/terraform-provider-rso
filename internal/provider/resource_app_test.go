@@ -22,6 +22,12 @@ func TestAccApp(t *testing.T) {
 					resource.TestMatchResourceAttr("rso_app.hello", "url", regexp.MustCompile(`^https://`)),
 				),
 			},
+			{
+				ResourceName: "rso_app.hello", ImportState: true, ImportStateVerify: true,
+				// Only the name, image and URL of an app are read back; the
+				// rest comes from the configuration.
+				ImportStateVerifyIgnore: []string{"port", "env", "cpu_request", "memory_request", "cpu_limit", "memory_limit", "min_scale", "max_scale"},
+			},
 		},
 	})
 	if api != nil && len(api.Apps) != 0 {

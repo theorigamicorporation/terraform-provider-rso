@@ -66,6 +66,17 @@ resource "rso_queue_webhook" "uploads" {
 
 Import is supported using the following syntax:
 
+In Terraform v1.5.0 and later, the [`import` block](https://developer.hashicorp.com/terraform/language/import) can be used with the `id` attribute, for example:
+
+```terraform
+import {
+  to = rso_queue_webhook.orders
+  id = "orders-hook"
+}
+```
+
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
 ```shell
 # Import a webhook by its name. The signing secret and headers are not read back.
 terraform import rso_queue_webhook.orders orders-hook
