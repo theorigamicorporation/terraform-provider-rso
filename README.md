@@ -1,0 +1,203 @@
+<div align="center">
+
+# RSO Cloud provider for Terraform and OpenTofu
+
+**Manage RSO Cloud resources as code: instances, apps, scheduled jobs, PostgreSQL, object storage, queues and access.**
+
+<p>
+<a href="https://github.com/theorigamicorporation/terraform-provider-rso/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/theorigamicorporation/terraform-provider-rso/ci.yml?style=flat-square&branch=main&label=CI"></a>
+<a href="https://github.com/theorigamicorporation/terraform-provider-rso/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/theorigamicorporation/terraform-provider-rso?style=flat-square&sort=semver"></a>
+<a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/theorigamicorporation/terraform-provider-rso?style=flat-square"></a>
+<a href="go.mod"><img alt="Go version" src="https://img.shields.io/github/go-mod/go-version/theorigamicorporation/terraform-provider-rso?style=flat-square&logo=go&logoColor=white"></a>
+<a href=".golangci.yml"><img alt="golangci-lint" src="https://img.shields.io/badge/linted%20with-golangci--lint-00ADD8?style=flat-square&logo=go&logoColor=white"></a>
+<a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square"></a>
+</p>
+
+</div>
+
+## Contents
+
+- [Features](#features)
+- [Install](#install)
+- [Quick start](#quick-start)
+- [Authentication](#authentication)
+- [Resources and data sources](#resources-and-data-sources)
+- [Things worth knowing](#things-worth-knowing)
+- [Development](#development)
+- [Contributing and security](#contributing-and-security)
+- [License](#license)
+
+## Features
+
+- **One provider for the platform.** Virtual machines, serverless apps, scheduled jobs, managed
+  PostgreSQL, S3-compatible object storage, queues and topics, container registries, public
+  ingress, secrets, SSH keys and access management.
+- **Ready when apply returns.** Background work on the platform (cloning an instance, creating a
+  queue) is waited for.
+- **No infrastructure names.** A configuration says what it wants; the platform decides where it
+  runs.
+- **Terraform and OpenTofu.** The same release serves both registries.
+- **Examples that are tested.** Every configuration under [`examples/`](examples) is applied and
+  destroyed by the test suite.
+
+## Install
+
+```hcl
+terraform {
+  required_providers {
+    rso = {
+      source = "theorigamicorporation/rso"
+    }
+  }
+}
+```
+
+| Tool | Source address |
+| --- | --- |
+| Terraform | `registry.terraform.io/theorigamicorporation/rso` |
+| OpenTofu | `registry.opentofu.org/theorigamicorporation/rso` |
+
+## Quick start
+
+```hcl
+provider "rso" {} # RSO_TENANT, RSO_SERVICE_ACCOUNT_NAME, RSO_SERVICE_ACCOUNT_SECRET
+
+# A serverless app with an HTTPS URL.
+resource "rso_app" "hello" {
+  name  = "hello"
+  image = "ghcr.io/knative/helloworld-go:latest"
+}
+
+# A queue fed by a topic, and a job that runs every night.
+resource "rso_queue" "orders" {
+  name = "orders"
+}
+
+resource "rso_topic" "events" {
+  name = "events"
+}
+
+resource "rso_topic_subscription" "orders" {
+  topic  = rso_topic.events.name
+  queue  = rso_queue.orders.name
+  filter = "order.*"
+}
+
+resource "rso_scheduled_job" "report" {
+  name      = "nightly-report"
+  image     = "ghcr.io/example/report:1.0"
+  schedule  = "30 2 * * *"
+  cpu       = 0.25
+  memory_mb = 256
+}
+
+output "url" {
+  value = rso_app.hello.url
+}
+```
+
+More, each one runnable: [`examples/`](examples). Reference for every argument:
+[`docs/`](docs/index.md).
+
+## Authentication
+
+Create a **service account** in the console (Service accounts), give it the access the
+configuration needs, and export:
+
+| Variable | Meaning |
+| --- | --- |
+| `RSO_TENANT` | tenant (organisation) id |
+| `RSO_SERVICE_ACCOUNT_NAME` | service account name |
+| `RSO_SERVICE_ACCOUNT_SECRET` | the token shown when the account was created or rotated |
+
+Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a ready
+`RSO_ACCESS_TOKEN` instead of a service account. Each has a provider argument of the same name.
+
+## Resources and data sources
+
+| Compute | |
+| --- | --- |
+| `rso_instance` | virtual machine from an OS template; grow CPU, memory and root disk in place |
+| `rso_app` | serverless container app (scale to zero, HTTPS URL) |
+| `rso_scheduled_job` | container that runs on a cron schedule |
+| `rso_ssh_key` | SSH public key installed on instances; also a data source by name |
+
+| Data | |
+| --- | --- |
+| `rso_postgres_cluster` | managed PostgreSQL, primary plus replicas |
+| `rso_postgres_database` | additional database in a cluster |
+| `rso_bucket` | S3-compatible object storage bucket |
+| `rso_bucket_key` | S3 access key for the tenant's buckets |
+| `rso_bucket_notification` | message to a queue or topic when objects are created or removed |
+| `rso_docker_registry` | private container registry |
+| `rso_secret` | secret for the tenant's workloads |
+
+| Messaging | |
+| --- | --- |
+| `rso_queue` | durable message queue |
+| `rso_topic` | topic that fans messages out to subscriptions |
+| `rso_topic_subscription` | delivers a topic's messages into a queue, with a filter |
+| `rso_queue_webhook` | pushes a topic's or a queue's messages to a URL, signed, with retries |
+| `rso_scheduled_message` | publishes a message on a cron schedule |
+| `rso_queue_credential` | AMQP login for workloads inside the platform |
+
+| Networking | |
+| --- | --- |
+| `rso_external_service` | backend address and ports at the public edge |
+| `rso_ingress_route` | public HTTP(S) route to an external service, with a certificate |
+
+| Access | |
+| --- | --- |
+| `rso_service_account` | machine identity for CI |
+| `rso_iam_role` | custom role: a named bundle of permissions |
+| `rso_resource_labels` | labels on an object, which access can be scoped to |
+
+| Data source | |
+| --- | --- |
+| `rso_instance_templates` | OS templates to clone from |
+| `rso_quota` | usage against the tenant's quotas |
+| `rso_cost_estimate` | what a configuration would cost |
+| `rso_queues` | endpoints for publishing and consuming |
+| `rso_ssh_key` | an SSH key by name |
+
+## Things worth knowing
+
+- **Secrets live in the state.** Service account tokens, bucket keys, queue credentials and the
+  content of `rso_secret` are shown once by the platform and kept in the state. Protect it.
+- **Quotas.** A request that exceeds a tenant quota fails at apply with the platform's
+  `QUOTA_EXCEEDED` message; `data.rso_quota` shows the headroom first.
+- **Queues over HTTP.** Receiving over the HTTP API acknowledges a message when it is handed
+  out. Use `rso_queue_webhook` or AMQP when a message must survive a crashed consumer.
+- **Bucket notifications** announce changes from a few seconds after they are created; objects
+  that already exist are not announced.
+
+## Development
+
+The toolchain is pinned in [`.tool-versions`](.tool-versions); [`just`](https://just.systems)
+runs everything CI runs.
+
+```sh
+just                 # list the recipes
+just test            # unit tests
+just testacc         # acceptance tests against an in-memory API, with Terraform and OpenTofu
+just lint            # golangci-lint
+just docs            # regenerate docs/ from the schema, templates/ and examples/
+just install         # build and print the dev_overrides snippet
+just fake-server     # run the in-memory API to try the examples without an account
+```
+
+The provider is a thin layer over the Go SDK,
+[`rsodev-go`](https://github.com/theorigamicorporation/rsodev-go) (`platform` package), which
+owns sign-in, transport and the typed operations. The acceptance tests apply the configurations
+under `examples/` against `internal/fakerso`; `just testacc-real` runs the same tests against
+the real platform and creates billable resources named `tf-example-*`. See
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Contributing and security
+
+Issues and pull requests are welcome; start with [CONTRIBUTING.md](CONTRIBUTING.md). Report
+security problems privately, as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)

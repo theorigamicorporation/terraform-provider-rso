@@ -1,0 +1,22 @@
+name: Feature request
+description: A resource, attribute or behaviour you would like to see
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to manage?
+      description: The part of the RSO cloud you want to manage, and how you do it today in the console or the API.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How would you like it to look?
+      description: A sketch of the resource or attribute in HCL.
+      render: hcl
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Current workaround
+      description: For example a script that calls the API.
