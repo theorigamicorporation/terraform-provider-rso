@@ -8,7 +8,7 @@ Security fixes go into the latest minor release.
 
 Please do not open a public issue. Use GitHub's private vulnerability reporting
 ("Report a vulnerability" under the Security tab of this repository) or write
-to office@theorigamicorporation.com. You should get an answer within a week.
+to security@rso.dev. You should get an answer within a week.
 
 Include the provider version, the Terraform or OpenTofu version and steps to
 reproduce. Leave out real tokens, keys and tenant names.
