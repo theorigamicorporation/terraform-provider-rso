@@ -150,6 +150,8 @@ func (p *rsoProvider) Resources(_ context.Context) []func() resource.Resource {
 		NewInstanceResource,
 		NewBucketResource,
 		NewBucketKeyResource,
+		NewExternalServiceResource,
+		NewIngressRouteResource,
 		NewSecretResource,
 		NewPostgresDatabaseResource,
 		NewSSHKeyResource,
