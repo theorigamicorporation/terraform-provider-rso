@@ -1,0 +1,19 @@
+schema: spec-driven
+
+context: |
+  Terraform/OpenTofu provider for the RSO cloud (rso.dev), written in Go with
+  the Terraform Plugin Framework (protocol v6). One binary and one set of
+  release assets serve both Terraform and OpenTofu.
+  Sign-in, transport and typed platform operations live in the Go SDK
+  rsodev-go (platform package); the provider maps schemas onto it.
+  Acceptance tests apply the configurations under examples/ against an
+  in-memory fake API (internal/fakerso). Developer entry point is the
+  justfile. Containers, if any, use rootless podman.
+  Examples and tests only use example values (example.com, tf-example-*
+  names, documentation addresses), never real tenants, keys or tokens.
+
+rules:
+  proposal:
+    - Say why the change is needed before what it changes
+  tasks:
+    - Keep tasks small enough to verify with a unit or acceptance test
