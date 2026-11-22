@@ -153,7 +153,14 @@ func (p *rsoProvider) Resources(_ context.Context) []func() resource.Resource {
 		NewSecretResource,
 		NewPostgresDatabaseResource,
 		NewSSHKeyResource,
+		NewQueueResource,
+		NewTopicResource,
+		NewTopicSubscriptionResource,
+		NewQueueCredentialResource,
+		NewQueueWebhookResource,
+		NewScheduledMessageResource,
 		NewScheduledJobResource,
+		NewBucketNotificationResource,
 	}
 }
 
