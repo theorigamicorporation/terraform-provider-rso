@@ -148,6 +148,7 @@ func (p *rsoProvider) Resources(_ context.Context) []func() resource.Resource {
 		NewAppResource,
 		NewPostgresClusterResource,
 		NewInstanceResource,
+		NewServiceAccountResource,
 		NewBucketResource,
 		NewBucketKeyResource,
 		NewExternalServiceResource,
@@ -163,6 +164,8 @@ func (p *rsoProvider) Resources(_ context.Context) []func() resource.Resource {
 		NewScheduledMessageResource,
 		NewScheduledJobResource,
 		NewBucketNotificationResource,
+		NewResourceLabelsResource,
+		NewIAMRoleResource,
 	}
 }
 
