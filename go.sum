@@ -194,8 +194,8 @@ github.com/stretchr/testify v1.5.1/go.mod h1:5W2xD1RspED5o8YsWQXVCued0rvSQ+mT+I5
 github.com/stretchr/testify v1.7.2/go.mod h1:R6va5+xMeoiuVRoj+gSkQ7d3FALtqAAGI1FQKckRals=
 github.com/stretchr/testify v1.10.0 h1:Xv5erBjTwe/5IxqUQTdXv5kgmIvbHo3QQyRwhJsOfJA=
 github.com/stretchr/testify v1.10.0/go.mod h1:r2ic/lqez/lEtzL7wO/rwa5dbSLXVDPFyf8C91i36aY=
-github.com/theorigamicorporation/rsodev-go v0.2.0 h1:IDyVCq3I5iPwsMMnV4XNWkCIsPBLpBhmeFeNWTL4/fg=
-github.com/theorigamicorporation/rsodev-go v0.2.0/go.mod h1:ZfMY26cKdRP+A6xjTWhPoe8eUBI36TEfeHFT7v7mvfI=
+github.com/theorigamicorporation/rsodev-go v0.2.1 h1:IsXM/lLQTkK7lJ/MAHRuxKXfaUBqhwxpLIh3XsQHdEI=
+github.com/theorigamicorporation/rsodev-go v0.2.1/go.mod h1:ZfMY26cKdRP+A6xjTWhPoe8eUBI36TEfeHFT7v7mvfI=
 github.com/vektah/gqlparser/v2 v2.5.26 h1:REqqFkO8+SOEgZHR/eHScjjVjGS8Nk3RMO/juiTobN4=
 github.com/vektah/gqlparser/v2 v2.5.26/go.mod h1:D1/VCZtV3LPnQrcPBeR/q5jkSQIPti0uYCP/RI0gIeo=
 github.com/vmihailenco/msgpack v3.3.3+incompatible/go.mod h1:fy3FlTQTDXWkZ7Bh6AcGMlsjHatGryHQYUTf1ShIgkk=
