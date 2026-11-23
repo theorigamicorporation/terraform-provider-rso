@@ -166,6 +166,9 @@ func (p *rsoProvider) Resources(_ context.Context) []func() resource.Resource {
 		NewBucketNotificationResource,
 		NewResourceLabelsResource,
 		NewIAMRoleResource,
+		NewDNSRecordResource,
+		NewMiddlewareResource,
+		NewVolumeResource,
 	}
 }
 
@@ -176,5 +179,6 @@ func (p *rsoProvider) DataSources(_ context.Context) []func() datasource.DataSou
 		NewCostEstimateDataSource,
 		NewSSHKeyDataSource,
 		NewQueuesDataSource,
+		NewDNSZonesDataSource,
 	}
 }

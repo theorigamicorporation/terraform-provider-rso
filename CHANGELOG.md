@@ -16,10 +16,11 @@ First release.
 - Compute: `rso_instance`, `rso_app`, `rso_scheduled_job`, `rso_ssh_key`.
 - Data: `rso_postgres_cluster`, `rso_postgres_database`, `rso_bucket`,
   `rso_bucket_key`, `rso_bucket_notification`, `rso_docker_registry`,
-  `rso_secret`.
+  `rso_secret`, `rso_volume`.
 - Messaging: `rso_queue`, `rso_topic`, `rso_topic_subscription`,
   `rso_queue_webhook`, `rso_scheduled_message`, `rso_queue_credential`.
-- Networking: `rso_external_service`, `rso_ingress_route`.
+- Networking: `rso_external_service`, `rso_ingress_route`, `rso_middleware`,
+  `rso_dns_record` and the `rso_dns_zones` data source.
 - Access: `rso_service_account`, `rso_iam_role`, `rso_resource_labels`.
 - Data sources: `rso_instance_templates`, `rso_quota`, `rso_cost_estimate`,
   `rso_queues`, `rso_ssh_key`.

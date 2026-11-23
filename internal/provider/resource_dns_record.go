@@ -1,0 +1,189 @@
+// Copyright (c) The Origami Corporation
+// SPDX-License-Identifier: MIT
+
+package provider
+
+import (
+	"context"
+
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	dschema "github.com/hashicorp/terraform-plugin-framework/datasource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+
+	"github.com/theorigamicorporation/rsodev-go/platform"
+)
+
+type dnsRecordResource struct{ api *platform.Client }
+
+type dnsRecordModel struct {
+	ID      types.String `tfsdk:"id"`
+	Zone    types.String `tfsdk:"zone"`
+	Name    types.String `tfsdk:"name"`
+	Type    types.String `tfsdk:"type"`
+	Content types.String `tfsdk:"content"`
+}
+
+func NewDNSRecordResource() resource.Resource { return &dnsRecordResource{} }
+
+func (r *dnsRecordResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_dns_record"
+}
+
+func (r *dnsRecordResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
+	resp.Schema = schema.Schema{
+		MarkdownDescription: "A DNS record in one of the tenant's zones (see the `rso_dns_zones` data source). " +
+			"A name belongs to the tenant that first creates a record under it. The content can be changed in place.",
+		Attributes: map[string]schema.Attribute{
+			"id": schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
+			"zone": schema.StringAttribute{
+				Required: true, PlanModifiers: replace,
+				MarkdownDescription: "Name of the zone, e.g. `example.com`. Changing it creates a new record.",
+			},
+			"name": schema.StringAttribute{
+				Required: true, PlanModifiers: replace,
+				MarkdownDescription: "Full name of the record inside the zone, e.g. `shop.example.com`. The zone itself and wildcards are not accepted. Changing it creates a new record.",
+			},
+			"type": schema.StringAttribute{
+				Required: true, PlanModifiers: replace,
+				MarkdownDescription: "`A`, `AAAA`, `CNAME` or `TXT`. Changing it creates a new record.",
+			},
+			"content": schema.StringAttribute{
+				Required:            true,
+				MarkdownDescription: "Value of the record: an address for `A` and `AAAA`, a host name for `CNAME`, text for `TXT`. Private and internal targets are refused.",
+			},
+		},
+	}
+}
+
+func (r *dnsRecordResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
+	r.api = apiClient(req.ProviderData, &resp.Diagnostics)
+}
+
+func (m *dnsRecordModel) set(a *platform.DNSRecord) {
+	m.ID = types.StringValue(a.ID)
+	m.Zone = types.StringValue(a.Zone)
+	m.Name = types.StringValue(a.Name)
+	m.Type = types.StringValue(a.Type)
+	m.Content = types.StringValue(a.Content)
+}
+
+func (r *dnsRecordResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+	var plan dnsRecordModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	created, err := r.api.CreateDNSRecord(ctx, plan.Zone.ValueString(), plan.Name.ValueString(), plan.Type.ValueString(), plan.Content.ValueString())
+	if err != nil {
+		apiError(&resp.Diagnostics, "create the DNS record", err)
+		return
+	}
+	plan.ID = types.StringValue(created.ID)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+func (r *dnsRecordResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
+	var state dnsRecordModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	record, err := r.api.GetDNSRecord(ctx, state.ID.ValueString())
+	if platform.IsNotFound(err) || (err == nil && record.ID == "") {
+		resp.State.RemoveResource(ctx)
+		return
+	}
+	if err != nil {
+		apiError(&resp.Diagnostics, "read the DNS record", err)
+		return
+	}
+	state.set(record)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+}
+
+func (r *dnsRecordResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	var plan, state dnsRecordModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if _, err := r.api.UpdateDNSRecord(ctx, state.ID.ValueString(), plan.Content.ValueString()); err != nil {
+		apiError(&resp.Diagnostics, "update the DNS record", err)
+		return
+	}
+	plan.ID = state.ID
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+func (r *dnsRecordResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+	var state dnsRecordModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	err := r.api.DeleteDNSRecord(ctx, state.ID.ValueString())
+	if err != nil && !platform.IsNotFound(err) {
+		apiError(&resp.Diagnostics, "delete the DNS record", err)
+	}
+}
+
+func (r *dnsRecordResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), req.ID)...)
+}
+
+// ---- data source: the zones the tenant can put records in
+
+type dnsZonesDataSource struct{ api *platform.Client }
+
+type dnsZonesModel struct {
+	Available types.Bool `tfsdk:"available"`
+	Zones     types.List `tfsdk:"zones"`
+}
+
+func NewDNSZonesDataSource() datasource.DataSource { return &dnsZonesDataSource{} }
+
+func (d *dnsZonesDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_dns_zones"
+}
+
+func (d *dnsZonesDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
+	resp.Schema = dschema.Schema{
+		MarkdownDescription: "The DNS zones the tenant can manage records in with `rso_dns_record`.",
+		Attributes: map[string]dschema.Attribute{
+			"available": dschema.BoolAttribute{Computed: true, MarkdownDescription: "Whether DNS management is offered to the tenant."},
+			"zones":     dschema.ListAttribute{Computed: true, ElementType: types.StringType, MarkdownDescription: "Zone names; empty when DNS management is not offered."},
+		},
+	}
+}
+
+func (d *dnsZonesDataSource) Configure(_ context.Context, req datasource.ConfigureRequest, resp *datasource.ConfigureResponse) {
+	d.api = apiClient(req.ProviderData, &resp.Diagnostics)
+}
+
+func (d *dnsZonesDataSource) Read(ctx context.Context, _ datasource.ReadRequest, resp *datasource.ReadResponse) {
+	available, err := d.api.DNSAvailable(ctx)
+	if err != nil {
+		apiError(&resp.Diagnostics, "read whether DNS is offered", err)
+		return
+	}
+	zones, err := d.api.ListDNSZones(ctx)
+	if err != nil {
+		apiError(&resp.Diagnostics, "list DNS zones", err)
+		return
+	}
+	names := make([]attr.Value, 0, len(zones))
+	for _, zone := range zones {
+		names = append(names, types.StringValue(zone.Name))
+	}
+	list, diags := types.ListValue(types.StringType, names)
+	resp.Diagnostics.Append(diags...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &dnsZonesModel{Available: types.BoolValue(available), Zones: list})...)
+}
