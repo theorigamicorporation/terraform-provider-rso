@@ -3,12 +3,12 @@
 page_title: "rso_postgres_cluster Resource - rso"
 subcategory: ""
 description: |-
-  A managed PostgreSQL cluster (CloudNativePG) with one primary and optional replicas.
+  A managed PostgreSQL cluster with one primary and optional replicas.
 ---
 
 # rso_postgres_cluster (Resource)
 
-A managed PostgreSQL cluster (CloudNativePG) with one primary and optional replicas.
+A managed PostgreSQL cluster with one primary and optional replicas.
 
 ## Example Usage
 

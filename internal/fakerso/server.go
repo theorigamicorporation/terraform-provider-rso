@@ -40,6 +40,12 @@ type Server struct {
 	// SSHKeys maps id to the stored key.
 	SSHKeys   map[string]map[string]any
 	nextKeyID int
+	// DNSRecords maps id to the record; Middlewares and Volumes hold the
+	// create input, by name.
+	DNSRecords  map[string]map[string]any
+	Middlewares map[string]map[string]any
+	Volumes     map[string]map[string]any
+	nextRecord  int
 	// Requests records operation names for assertions.
 	Requests []string
 	messaging
@@ -52,6 +58,7 @@ func newServer() *Server {
 		ExternalServices: map[string]map[string]any{}, IngressRoutes: map[string]map[string]any{},
 		Secrets: map[string][]string{},
 		SSHKeys: map[string]map[string]any{}, Databases: map[string]map[string]any{},
+		DNSRecords: map[string]map[string]any{}, Middlewares: map[string]map[string]any{}, Volumes: map[string]map[string]any{},
 	}
 	s.messaging = newMessaging()
 	return s
@@ -136,22 +143,22 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 
 	// ---- apps
-	case has("createKnativeService"), has("updateKnativeService"):
+	case has("createApp"), has("updateApp"):
 		name := str(input, "name")
 		s.Apps[name] = input
-		key := "createKnativeService"
-		if strings.Contains(req.Query, "updateKnativeService") {
-			key = "updateKnativeService"
+		key := "createApp"
+		if strings.Contains(req.Query, "updateApp") {
+			key = "updateApp"
 		}
 		data(w, map[string]any{key: app(name, tenant, input)})
-	case has("deleteKnativeService"):
-		delete(s.Apps, str(v, "n"))
-		data(w, map[string]any{"deleteKnativeService": true})
-	case has("knativeServiceByCluster"):
-		if in, ok := s.Apps[str(v, "n")]; ok {
-			data(w, map[string]any{"knativeServiceByCluster": app(str(v, "n"), tenant, in)})
+	case has("deleteApp"):
+		delete(s.Apps, str(v, "name"))
+		data(w, map[string]any{"deleteApp": true})
+	case has("app"):
+		if in, ok := s.Apps[str(v, "name")]; ok {
+			data(w, map[string]any{"app": app(str(v, "name"), tenant, in)})
 		} else {
-			gqlError(w, "NOT_FOUND", "Knative service not found")
+			gqlError(w, "NOT_FOUND", "App not found")
 		}
 
 	// ---- external services, ingress routes (the edge API answers 404 as code "404")
@@ -186,7 +193,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		s.IngressRoutes[name] = input
-		data(w, map[string]any{"createIngressRoute": map[string]any{"name": name}})
+		data(w, map[string]any{"createIngressRoute": input})
 	case has("deleteIngressRoute"):
 		delete(s.IngressRoutes, str(v, "id"))
 		data(w, map[string]any{"deleteIngressRoute": true})
@@ -258,17 +265,17 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		data(w, map[string]any{"updatePostgresDatabase": db})
 	case has("deletePostgresDatabase"):
-		db, ok := s.Databases[str(v, "n")]
-		if !ok || str(db, "clusterName") != str(v, "cn") {
+		db, ok := s.Databases[str(v, "name")]
+		if !ok || str(db, "clusterName") != str(v, "cluster") {
 			gqlError(w, "NOT_FOUND", "Database not found")
 			return
 		}
-		delete(s.Databases, str(v, "n"))
+		delete(s.Databases, str(v, "name"))
 		data(w, map[string]any{"deletePostgresDatabase": true})
 	case has("postgresDatabasesByCluster"):
 		items := []map[string]any{}
 		for _, db := range s.Databases {
-			if str(db, "clusterName") == str(v, "cn") {
+			if str(db, "clusterName") == str(v, "cluster") {
 				items = append(items, db)
 			}
 		}
@@ -284,11 +291,11 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		data(w, map[string]any{key: pg(name, tenant, input)})
 	case has("deletePostgresCluster"):
-		delete(s.Postgres, str(v, "n"))
+		delete(s.Postgres, str(v, "name"))
 		data(w, map[string]any{"deletePostgresCluster": true})
 	case has("postgresClusterByCluster"):
-		if in, ok := s.Postgres[str(v, "n")]; ok {
-			data(w, map[string]any{"postgresClusterByCluster": pg(str(v, "n"), tenant, in)})
+		if in, ok := s.Postgres[str(v, "name")]; ok {
+			data(w, map[string]any{"postgresClusterByCluster": pg(str(v, "name"), tenant, in)})
 		} else {
 			gqlError(w, "NOT_FOUND", "cluster not found")
 		}
@@ -366,7 +373,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 
 	// ---- instances
-	case has("createQemuFromTemplate"):
+	case has("createInstance"):
 		if cpus, _ := input["cpus"].(float64); cpus > 64 {
 			gqlError(w, "QUOTA_EXCEEDED", "Quota exceeded for vcpu: using 0, requested 128 more, limit 16")
 			return
@@ -383,45 +390,45 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.VMs[id] = map[string]any{"name": input["name"], "cores": input["cpus"], "memory": input["memory"], "status": "running", "sshKeyIds": ids}
 		task := fmt.Sprintf("task-%d", id)
 		s.Tasks[task] = id
-		data(w, map[string]any{"createQemuFromTemplate": task})
+		data(w, map[string]any{"createInstance": task})
 	case has("taskProgress"):
 		id := s.Tasks[str(v, "id")]
 		data(w, map[string]any{"taskProgress": map[string]any{
 			"taskId": str(v, "id"), "status": "COMPLETED", "progress": 100,
 			"result": fmt.Sprintf(`{"vmid":%d}`, id),
 		}})
-	case has("resizeQemuDisk"):
-		data(w, map[string]any{"resizeQemuDisk": true})
-	case has("resizeQemu"):
+	case has("resizeInstanceDisk"):
+		data(w, map[string]any{"resizeInstanceDisk": true})
+	case has("resizeInstance"):
 		id := int64(input["vmid"].(float64))
 		if vm, ok := s.VMs[id]; ok {
 			vm["cores"], vm["memory"] = input["cpus"], input["memory"]
 		}
-		data(w, map[string]any{"resizeQemu": true})
-	case has("stopQemu"):
+		data(w, map[string]any{"resizeInstance": true})
+	case has("stopInstance"):
 		if vm, ok := s.VMs[int64(v["id"].(float64))]; ok {
 			vm["status"] = "stopped"
 		}
-		data(w, map[string]any{"stopQemu": true})
-	case has("deleteQemu"):
+		data(w, map[string]any{"stopInstance": true})
+	case has("deleteInstance"):
 		delete(s.VMs, int64(v["id"].(float64)))
-		data(w, map[string]any{"deleteQemu": true})
-	case has("allQemuTemplates"):
-		data(w, map[string]any{"allQemuTemplates": map[string]any{"items": []map[string]any{
+		data(w, map[string]any{"deleteInstance": true})
+	case has("instanceTemplates"):
+		data(w, map[string]any{"instanceTemplates": map[string]any{"items": []map[string]any{
 			{"id": "ubuntu-26.04", "name": "ubuntu-26.04", "description": "Ubuntu 26.04"},
 		}}})
-	case has("allQemus"):
+	case has("instances"):
 		items := []map[string]any{}
 		for id, vm := range s.VMs {
 			items = append(items, vmOut(id, vm))
 		}
-		data(w, map[string]any{"allQemus": map[string]any{"items": items}})
-	case has("qemu"):
+		data(w, map[string]any{"instances": map[string]any{"items": items}})
+	case has("instance"):
 		id, _ := strconv.ParseInt(str(v, "id"), 10, 64)
 		if vm, ok := s.VMs[id]; ok {
-			data(w, map[string]any{"qemu": vmOut(id, vm)})
+			data(w, map[string]any{"instance": vmOut(id, vm)})
 		} else {
-			gqlError(w, "NOT_FOUND", "VM not found")
+			gqlError(w, "NOT_FOUND", "Instance not found")
 		}
 
 	// ---- service accounts
@@ -475,12 +482,114 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		data(w, map[string]any{"objectStorageKeys": out})
 
+	// ---- DNS
+	case has("dnsAvailable"):
+		data(w, map[string]any{"dnsAvailable": true})
+	case has("dnsZones"):
+		data(w, map[string]any{"dnsZones": []map[string]any{{"name": fakeZone}}})
+	case has("createDnsRecord"):
+		zone, name := str(input, "zone"), strings.ToLower(str(input, "name"))
+		if zone != fakeZone {
+			gqlError(w, "NOT_FOUND", "Zone not found")
+			return
+		}
+		if !strings.HasSuffix(name, "."+zone) || strings.Contains(name, "*") {
+			gqlError(w, "BAD_USER_INPUT", "The name must be inside the zone")
+			return
+		}
+		for _, rec := range s.DNSRecords {
+			if rec["name"] == name && rec["type"] == input["type"] {
+				gqlError(w, "CONFLICT", "The name is taken")
+				return
+			}
+		}
+		s.nextRecord++
+		id := fmt.Sprintf("00000000-0000-4000-9000-%012d", s.nextRecord)
+		s.DNSRecords[id] = map[string]any{
+			"id": id, "zone": zone, "name": name, "type": input["type"], "content": input["content"],
+			"createdAt": "2026-01-01T00:00:00Z", "createdBy": "test", "updatedAt": "2026-01-01T00:00:00Z",
+		}
+		data(w, map[string]any{"createDnsRecord": s.DNSRecords[id]})
+	case has("updateDnsRecord"):
+		rec, ok := s.DNSRecords[str(v, "id")]
+		if !ok {
+			gqlError(w, "NOT_FOUND", "Record not found")
+			return
+		}
+		rec["content"] = input["content"]
+		data(w, map[string]any{"updateDnsRecord": rec})
+	case has("deleteDnsRecord"):
+		if _, ok := s.DNSRecords[str(v, "id")]; !ok {
+			gqlError(w, "NOT_FOUND", "Record not found")
+			return
+		}
+		delete(s.DNSRecords, str(v, "id"))
+		data(w, map[string]any{"deleteDnsRecord": true})
+	case has("dnsRecords"):
+		items := []map[string]any{}
+		for _, rec := range s.DNSRecords {
+			if zone := str(v, "zone"); zone == "" || rec["zone"] == zone {
+				items = append(items, rec)
+			}
+		}
+		data(w, map[string]any{"dnsRecords": items})
+	case has("dnsRecord"):
+		if rec, ok := s.DNSRecords[str(v, "id")]; ok {
+			data(w, map[string]any{"dnsRecord": rec})
+		} else {
+			gqlError(w, "NOT_FOUND", "Record not found")
+		}
+
+	// ---- middlewares (the password of basicAuth is never returned)
+	case has("createMiddleware"):
+		name := str(input, "name")
+		if _, ok := s.Middlewares[name]; ok {
+			gqlError(w, "409", "API Error occured")
+			return
+		}
+		stored := map[string]any{}
+		for k, val := range input {
+			if k != "basicAuth" {
+				stored[k] = val
+			}
+		}
+		s.Middlewares[name] = stored
+		data(w, map[string]any{"createMiddleware": stored})
+	case has("deleteMiddleware"):
+		delete(s.Middlewares, str(v, "id"))
+		data(w, map[string]any{"deleteMiddleware": true})
+	case has("middleware"):
+		if in, ok := s.Middlewares[str(v, "id")]; ok {
+			data(w, map[string]any{"middleware": in})
+		} else {
+			gqlError(w, "404", "API Error occured")
+		}
+
+	// ---- volumes
+	case has("createVolume"):
+		name := str(input, "name")
+		if _, ok := s.Volumes[name]; ok {
+			gqlError(w, "CONFLICT", "The volume exists")
+			return
+		}
+		s.Volumes[name] = map[string]any{"id": name, "name": name, "sizeGb": input["sizeGb"], "status": "Bound", "usedBy": []string{}, "deletable": true}
+		data(w, map[string]any{"createVolume": s.Volumes[name]})
+	case has("deleteVolume"):
+		delete(s.Volumes, str(v, "name"))
+		data(w, map[string]any{"deleteVolume": true})
+	case has("volumes"):
+		items := []map[string]any{}
+		for _, volume := range s.Volumes {
+			items = append(items, volume)
+		}
+		data(w, map[string]any{"volumes": map[string]any{"items": items}})
+
 	// ---- quota, cost
 	case has("quota"):
 		data(w, map[string]any{"quota": []map[string]any{
-			{"resource": "vcpu", "used": 4, "limit": 16}, {"resource": "ramGb", "used": 8, "limit": 64},
-			{"resource": "diskGb", "used": 100, "limit": 1000}, {"resource": "vms", "used": 1, "limit": 10},
-			{"resource": "ksvcs", "used": 2, "limit": 20}, {"resource": "pgClusters", "used": 0, "limit": 2},
+			{"name": "vcpu", "used": 4, "limit": 16}, {"name": "ramGb", "used": 8, "limit": 64},
+			{"name": "diskGb", "used": 100, "limit": 1000}, {"name": "vms", "used": 1, "limit": 10},
+			{"name": "apps", "used": 2, "limit": 20}, {"name": "pgClusters", "used": 0, "limit": 2},
 		}})
 	case has("costEstimate"):
 		data(w, map[string]any{"costEstimate": map[string]any{"currency": "EUR", "hourlyTotal": 0.0154, "monthlyTotal": 11.242}})
@@ -488,6 +597,9 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		gqlError(w, "GRAPHQL_VALIDATION_FAILED", "mock: unsupported operation: "+req.Query)
 	}
 }
+
+// fakeZone is the one DNS zone the fake API offers.
+const fakeZone = "example.com"
 
 func bucket(name string) map[string]any {
 	return map[string]any{"name": name, "bucket": "tmock0001-" + name, "endpoint": "https://s3.example.test", "region": "bg-central-1"}
@@ -529,7 +641,7 @@ func vmOut(id int64, vm map[string]any) map[string]any {
 		mem = strconv.FormatInt(int64(m), 10)
 	}
 	return map[string]any{
-		"vmid": id, "name": vm["name"], "status": vm["status"], "node": "pve1", "cpus": vm["cores"],
+		"vmid": id, "name": vm["name"], "status": vm["status"], "cpus": vm["cores"],
 		"config": map[string]any{"cores": vm["cores"], "memory": mem},
 	}
 }

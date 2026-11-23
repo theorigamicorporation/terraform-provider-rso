@@ -1,7 +1,7 @@
 # A serverless app from a public image, always keeping one instance warm.
 resource "rso_app" "hello" {
   name  = "tf-example-hello"
-  image = "ghcr.io/knative/helloworld-go:latest"
+  image = "docker.io/nginxinc/nginx-unprivileged:stable"
   port  = 8080
 
   env = {

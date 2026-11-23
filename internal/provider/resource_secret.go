@@ -5,7 +5,6 @@ package provider
 
 import (
 	"context"
-	"sort"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -61,20 +60,11 @@ func (r *secretResource) Configure(_ context.Context, req resource.ConfigureRequ
 	r.api = apiClient(req.ProviderData, &resp.Diagnostics)
 }
 
-// secretItems is the API's list form of the data map, in a stable order.
-func secretItems(ctx context.Context, data types.Map, diags *diag.Diagnostics) []map[string]any {
+// secretValues reads the data map of the plan.
+func secretValues(ctx context.Context, data types.Map, diags *diag.Diagnostics) map[string]string {
 	values := map[string]string{}
 	diags.Append(data.ElementsAs(ctx, &values, false)...)
-	keys := make([]string, 0, len(values))
-	for k := range values {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	items := make([]map[string]any, 0, len(keys))
-	for _, k := range keys {
-		items = append(items, map[string]any{"key": k, "value": values[k]})
-	}
-	return items
+	return values
 }
 
 func (r *secretResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -83,26 +73,19 @@ func (r *secretResource) Create(ctx context.Context, req resource.CreateRequest,
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	items := secretItems(ctx, plan.Data, &resp.Diagnostics)
+	values := secretValues(ctx, plan.Data, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		Created *struct {
-			Name string `json:"name"`
-			Type string `json:"type"`
-		} `json:"createSecret"`
-	}
-	err := r.api.Do(ctx, `mutation($input: CreateSecretInput!) { createSecret(input: $input) { name type } }`,
-		map[string]any{"input": map[string]any{"name": plan.Name.ValueString(), "data": items}}, &out)
+	created, err := r.api.CreateSecret(ctx, plan.Name.ValueString(), values)
 	if err != nil {
 		apiError(&resp.Diagnostics, "create the secret", err)
 		return
 	}
 	plan.ID = types.StringValue(plan.Name.ValueString())
 	plan.Type = types.StringValue("Opaque")
-	if out.Created != nil && out.Created.Type != "" {
-		plan.Type = types.StringValue(out.Created.Type)
+	if created != nil && created.Type != "" {
+		plan.Type = types.StringValue(created.Type)
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
@@ -115,17 +98,12 @@ func (r *secretResource) Read(ctx context.Context, req resource.ReadRequest, res
 	}
 	// The list, not `secret(name:)`: a missing secret there is an opaque
 	// cluster error, and here it is simply absent.
-	var out struct {
-		Secrets []struct {
-			Name string `json:"name"`
-			Type string `json:"type"`
-		} `json:"secrets"`
-	}
-	if err := r.api.Do(ctx, `query { secrets { name type } }`, nil, &out); err != nil {
+	secrets, err := r.api.ListSecrets(ctx)
+	if err != nil {
 		apiError(&resp.Diagnostics, "read the secret", err)
 		return
 	}
-	for _, s := range out.Secrets {
+	for _, s := range secrets {
 		if s.Name == state.Name.ValueString() {
 			if s.Type != "" {
 				state.Type = types.StringValue(s.Type)
@@ -143,12 +121,11 @@ func (r *secretResource) Update(ctx context.Context, req resource.UpdateRequest,
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	items := secretItems(ctx, plan.Data, &resp.Diagnostics)
+	values := secretValues(ctx, plan.Data, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	err := r.api.Do(ctx, `mutation($input: UpdateSecretInput!) { updateSecret(input: $input) { name type } }`,
-		map[string]any{"input": map[string]any{"name": plan.Name.ValueString(), "data": items}}, nil)
+	_, err := r.api.UpdateSecret(ctx, plan.Name.ValueString(), values)
 	if err != nil {
 		apiError(&resp.Diagnostics, "update the secret", err)
 		return
@@ -162,8 +139,7 @@ func (r *secretResource) Delete(ctx context.Context, req resource.DeleteRequest,
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	err := r.api.Do(ctx, `mutation($name: String!) { deleteSecret(name: $name) }`,
-		map[string]any{"name": state.Name.ValueString()}, nil)
+	err := r.api.DeleteSecret(ctx, state.Name.ValueString())
 	if err != nil && !platform.IsNotFound(err) {
 		apiError(&resp.Diagnostics, "delete the secret", err)
 	}

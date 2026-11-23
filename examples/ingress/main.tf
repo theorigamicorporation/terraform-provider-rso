@@ -3,7 +3,7 @@
 variable "backend_address" {
   description = "Address the traffic is forwarded to, e.g. an instance's IP."
   type        = string
-  default     = "10.0.0.10"
+  default     = "198.51.100.10"
 }
 
 variable "hostname" {
@@ -33,7 +33,7 @@ resource "rso_ingress_route" "web" {
     }]
   }]
 
-  # HTTP-01 works with any DNS provider; the default `letsencrypt` (DNS-01)
-  # needs the domain to be a Cloudflare zone managed by the platform.
-  cert_resolver = "letsencrypt-http"
+  # Validation over HTTP works with any DNS provider; the default `dns` (validation through DNS)
+  # needs the domain to be a zone the platform manages.
+  certificate = "http"
 }

@@ -52,13 +52,7 @@ func (r *dockerRegistryResource) Configure(_ context.Context, req resource.Confi
 	r.api = apiClient(req.ProviderData, &resp.Diagnostics)
 }
 
-type dockerRegistryAPI struct {
-	Name   string `json:"name"`
-	Domain string `json:"domain"`
-	Status string `json:"status"`
-}
-
-func (m *dockerRegistryModel) set(a dockerRegistryAPI) {
+func (m *dockerRegistryModel) set(a platform.Registry) {
 	m.ID = types.StringValue(a.Name)
 	m.Name = types.StringValue(a.Name)
 	m.Domain = types.StringValue(a.Domain)
@@ -71,16 +65,12 @@ func (r *dockerRegistryResource) Create(ctx context.Context, req resource.Create
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		Created dockerRegistryAPI `json:"createDockerRegistry"`
-	}
-	err := r.api.Do(ctx, `mutation($input: CreateDockerRegistryInput!) { createDockerRegistry(input: $input) { name domain status } }`,
-		map[string]any{"input": map[string]any{"name": plan.Name.ValueString()}}, &out)
+	created, err := r.api.CreateRegistry(ctx, plan.Name.ValueString())
 	if err != nil {
 		apiError(&resp.Diagnostics, "create the registry", err)
 		return
 	}
-	plan.set(out.Created)
+	plan.set(*created)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -90,20 +80,16 @@ func (r *dockerRegistryResource) Read(ctx context.Context, req resource.ReadRequ
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		Registry *dockerRegistryAPI `json:"dockerRegistry"`
-	}
-	err := r.api.Do(ctx, `query($name: String!) { dockerRegistry(name: $name) { name domain status } }`,
-		map[string]any{"name": state.Name.ValueString()}, &out)
-	if err != nil && !platform.IsNotFound(err) {
-		apiError(&resp.Diagnostics, "read the registry", err)
-		return
-	}
-	if out.Registry == nil {
+	registry, err := r.api.GetRegistry(ctx, state.Name.ValueString())
+	if platform.IsNotFound(err) {
 		resp.State.RemoveResource(ctx)
 		return
 	}
-	state.set(*out.Registry)
+	if err != nil {
+		apiError(&resp.Diagnostics, "read the registry", err)
+		return
+	}
+	state.set(*registry)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -120,8 +106,7 @@ func (r *dockerRegistryResource) Delete(ctx context.Context, req resource.Delete
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	err := r.api.Do(ctx, `mutation($name: String!) { deleteDockerRegistry(name: $name) }`,
-		map[string]any{"name": state.Name.ValueString()}, nil)
+	err := r.api.DeleteRegistry(ctx, state.Name.ValueString())
 	if err != nil && !platform.IsNotFound(err) {
 		apiError(&resp.Diagnostics, "delete the registry", err)
 	}

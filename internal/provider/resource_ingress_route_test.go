@@ -20,8 +20,8 @@ func TestAccIngress(t *testing.T) {
 				Config: example(t, "ingress"),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("rso_external_service.web", "ports.0.protocol", "TCP"),
-					resource.TestCheckResourceAttr("rso_ingress_route.web", "cert_resolver", "letsencrypt-http"),
-					resource.TestCheckResourceAttr("rso_ingress_route.web", "entry_points.0", "websecure"),
+					resource.TestCheckResourceAttr("rso_ingress_route.web", "certificate", "http"),
+					resource.TestCheckResourceAttr("rso_ingress_route.web", "entry_points.0", "https"),
 					resource.TestCheckResourceAttr("rso_ingress_route.web", "routes.0.services.0.external_service", "tf-example-web"),
 				),
 			},
@@ -45,8 +45,8 @@ func TestAccIngressRouteWithoutTLS(t *testing.T) {
 			Config: example(t, "ingress") + `
 resource "rso_ingress_route" "plain" {
   name          = "plain"
-  cert_resolver = "none"
-  entry_points  = ["web"]
+  certificate  = "none"
+  entry_points = ["http"]
   routes = [{
     match       = "Host(` + "`plain.example.com`" + `)"
     middlewares = ["redirect"]

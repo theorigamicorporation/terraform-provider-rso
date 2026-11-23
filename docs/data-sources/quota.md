@@ -36,6 +36,6 @@ output "small_vm_monthly" {
 
 ### Read-Only
 
-- `limit` (Map of Number) Limit. Keys: `vcpu`, `ramGb`, `diskGb`, `vms`, `ksvcs`, `pgClusters`.
-- `remaining` (Map of Number) Limit minus usage, never negative. Keys: `vcpu`, `ramGb`, `diskGb`, `vms`, `ksvcs`, `pgClusters`.
-- `used` (Map of Number) Current usage. Keys: `vcpu`, `ramGb`, `diskGb`, `vms`, `ksvcs`, `pgClusters`.
+- `limit` (Map of Number) Limit. Keys include `vcpu`, `ramGb`, `diskGb`, `vms`, `apps`, `pgClusters`, `buckets`.
+- `remaining` (Map of Number) Limit minus usage, never negative. Keys include `vcpu`, `ramGb`, `diskGb`, `vms`, `apps`, `pgClusters`, `buckets`.
+- `used` (Map of Number) Current usage. Keys include `vcpu`, `ramGb`, `diskGb`, `vms`, `apps`, `pgClusters`, `buckets`.

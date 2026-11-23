@@ -65,7 +65,7 @@ provider "rso" {} # RSO_TENANT, RSO_SERVICE_ACCOUNT_NAME, RSO_SERVICE_ACCOUNT_SE
 # A serverless app with an HTTPS URL.
 resource "rso_app" "hello" {
   name  = "hello"
-  image = "ghcr.io/knative/helloworld-go:latest"
+  image = "docker.io/nginxinc/nginx-unprivileged:stable"
 }
 
 # A queue fed by a topic, and a job that runs every night.
@@ -131,6 +131,7 @@ Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a re
 | `rso_bucket_notification` | message to a queue or topic when objects are created or removed |
 | `rso_docker_registry` | private container registry |
 | `rso_secret` | secret for the tenant's workloads |
+| `rso_volume` | block volume that keeps data across restarts |
 
 | Messaging | |
 | --- | --- |
@@ -145,6 +146,8 @@ Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a re
 | --- | --- |
 | `rso_external_service` | backend address and ports at the public edge |
 | `rso_ingress_route` | public HTTP(S) route to an external service, with a certificate |
+| `rso_middleware` | password, redirect or path rewrite in front of an ingress route |
+| `rso_dns_record` | DNS record in a zone of the tenant |
 
 | Access | |
 | --- | --- |
@@ -159,6 +162,7 @@ Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a re
 | `rso_cost_estimate` | what a configuration would cost |
 | `rso_queues` | endpoints for publishing and consuming |
 | `rso_ssh_key` | an SSH key by name |
+| `rso_dns_zones` | DNS zones the tenant can manage records in |
 
 ## Things worth knowing
 

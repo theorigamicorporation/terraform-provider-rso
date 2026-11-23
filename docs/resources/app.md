@@ -3,12 +3,12 @@
 page_title: "rso_app Resource - rso"
 subcategory: ""
 description: |-
-  A serverless app: one container image served over HTTPS, scaled by request load (Knative). Billed on the CPU and memory it actually uses.
+  A serverless app: one container image served over HTTPS, scaled by request load. Billed on the CPU and memory it actually uses.
 ---
 
 # rso_app (Resource)
 
-A serverless app: one container image served over HTTPS, scaled by request load (Knative). Billed on the CPU and memory it actually uses.
+A serverless app: one container image served over HTTPS, scaled by request load. Billed on the CPU and memory it actually uses.
 
 ## Example Usage
 
@@ -16,7 +16,7 @@ A serverless app: one container image served over HTTPS, scaled by request load 
 # A serverless app from a public image, always keeping one instance warm.
 resource "rso_app" "hello" {
   name  = "tf-example-hello"
-  image = "ghcr.io/knative/helloworld-go:latest"
+  image = "docker.io/nginxinc/nginx-unprivileged:stable"
   port  = 8080
 
   env = {

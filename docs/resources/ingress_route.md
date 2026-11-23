@@ -27,9 +27,9 @@ resource "rso_ingress_route" "web" {
 
 # Plain HTTP on :80, no certificate.
 resource "rso_ingress_route" "web_http" {
-  name          = "web-http"
-  cert_resolver = "none"
-  entry_points  = ["web"]
+  name         = "web-http"
+  certificate  = "none"
+  entry_points = ["http"]
 
   routes = [{
     match = "Host(`app.example.com`)"
@@ -47,12 +47,12 @@ resource "rso_ingress_route" "web_http" {
 ### Required
 
 - `name` (String) Route name, unique within the tenant.
-- `routes` (Attributes List) Rules, evaluated by Traefik. (see [below for nested schema](#nestedatt--routes))
+- `routes` (Attributes List) Rules of the route. A request is sent to the services of the rule it matches. (see [below for nested schema](#nestedatt--routes))
 
 ### Optional
 
-- `cert_resolver` (String) Certificate resolver: `letsencrypt` (default; DNS-01, the domain must be a Cloudflare zone), `letsencrypt-http` (HTTP-01, any DNS provider) or `none` for a plain-HTTP route.
-- `entry_points` (List of String) Entrypoints the route listens on: `websecure` (:443, default) and/or `web` (:80).
+- `certificate` (String) How the certificate is obtained: `dns` (default; validated through DNS, the domain must be a zone the platform manages), `http` (validated over HTTP, works with any DNS provider) or `none` for a route without a certificate.
+- `entry_points` (List of String) Listeners of the route: `https` (port 443, default) and/or `http` (port 80).
 
 ### Read-Only
 
@@ -63,12 +63,12 @@ resource "rso_ingress_route" "web_http" {
 
 Required:
 
-- `match` (String) Traefik rule, e.g. ``Host(`app.example.com`)`` or ``Host(`app.example.com`) && PathPrefix(`/api`)``.
+- `match` (String) Match rule, e.g. ``Host(`app.example.com`)`` or ``Host(`app.example.com`) && PathPrefix(`/api`)``.
 - `services` (Attributes List) Backends for the rule. (see [below for nested schema](#nestedatt--routes--services))
 
 Optional:
 
-- `middlewares` (List of String) Names of Traefik middlewares applied to the rule, in order.
+- `middlewares` (List of String) Names of `rso_middleware` resources applied to the rule, in order.
 
 <a id="nestedatt--routes--services"></a>
 ### Nested Schema for `routes.services`
@@ -81,7 +81,7 @@ Required:
 Optional:
 
 - `scheme` (String) `http` or `https` towards the backend.
-- `servers_transport` (String) Traefik ServersTransport to use towards the backend.
+- `servers_transport` (String) Name of the transport settings to use towards the backend, when it needs other than the defaults.
 
 ## Import
 

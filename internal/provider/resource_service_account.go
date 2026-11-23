@@ -53,37 +53,25 @@ func (r *serviceAccountResource) Configure(_ context.Context, req resource.Confi
 	r.api = apiClient(req.ProviderData, &resp.Diagnostics)
 }
 
-type serviceAccountAPI struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Status string `json:"status"`
-}
-
 func (r *serviceAccountResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var plan serviceAccountModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if _, err := time.Parse(time.RFC3339, plan.ExpiresAt.ValueString()); err != nil {
+	expires, err := time.Parse(time.RFC3339, plan.ExpiresAt.ValueString())
+	if err != nil {
 		resp.Diagnostics.AddError("Invalid expires_at", "expires_at must be an RFC 3339 timestamp, e.g. 2027-01-01T00:00:00Z.")
 		return
 	}
-	var out struct {
-		Created struct {
-			ServiceAccount serviceAccountAPI `json:"serviceAccount"`
-			Token          string            `json:"token"`
-		} `json:"createServiceAccount"`
-	}
-	err := r.api.Do(ctx, `mutation($input: CreateServiceAccountInput!) { createServiceAccount(input: $input) { token serviceAccount { id name status } } }`,
-		map[string]any{"input": map[string]any{"name": plan.Name.ValueString(), "expiresAt": plan.ExpiresAt.ValueString()}}, &out)
+	created, err := r.api.CreateServiceAccount(ctx, plan.Name.ValueString(), expires)
 	if err != nil {
 		apiError(&resp.Diagnostics, "create the service account", err)
 		return
 	}
-	plan.ID = types.StringValue(out.Created.ServiceAccount.ID)
-	plan.Status = types.StringValue(out.Created.ServiceAccount.Status)
-	plan.Token = types.StringValue(out.Created.Token)
+	plan.ID = types.StringValue(created.ServiceAccount.ID)
+	plan.Status = types.StringValue(created.ServiceAccount.Status)
+	plan.Token = types.StringValue(created.Secret)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -93,14 +81,12 @@ func (r *serviceAccountResource) Read(ctx context.Context, req resource.ReadRequ
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		Accounts []serviceAccountAPI `json:"serviceAccounts"`
-	}
-	if err := r.api.Do(ctx, `query { serviceAccounts { id name status } }`, nil, &out); err != nil {
+	accounts, err := r.api.ListServiceAccounts(ctx)
+	if err != nil {
 		apiError(&resp.Diagnostics, "list service accounts", err)
 		return
 	}
-	for _, a := range out.Accounts {
+	for _, a := range accounts {
 		if a.ID == state.ID.ValueString() {
 			state.Status = types.StringValue(a.Status)
 			resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
@@ -122,7 +108,7 @@ func (r *serviceAccountResource) Delete(ctx context.Context, req resource.Delete
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	err := r.api.Do(ctx, `mutation($id: ID!) { deleteServiceAccount(id: $id) }`, map[string]any{"id": state.ID.ValueString()}, nil)
+	err := r.api.DeleteServiceAccount(ctx, state.ID.ValueString())
 	if err != nil && !platform.IsNotFound(err) {
 		apiError(&resp.Diagnostics, "delete the service account", err)
 	}

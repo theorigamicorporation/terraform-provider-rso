@@ -76,20 +76,7 @@ func (r *externalServiceResource) Configure(_ context.Context, req resource.Conf
 	r.api = apiClient(req.ProviderData, &resp.Diagnostics)
 }
 
-const externalServiceFields = `name externalName ports { name port protocol targetPort }`
-
-type externalServiceAPI struct {
-	Name         string `json:"name"`
-	ExternalName string `json:"externalName"`
-	Ports        []struct {
-		Name       *string `json:"name"`
-		Port       int64   `json:"port"`
-		Protocol   string  `json:"protocol"`
-		TargetPort int64   `json:"targetPort"`
-	} `json:"ports"`
-}
-
-func (m *externalServiceModel) set(a externalServiceAPI) {
+func (m *externalServiceModel) set(a platform.ExternalService) {
 	m.ID = types.StringValue(a.Name)
 	m.Name = types.StringValue(a.Name)
 	m.ExternalName = types.StringValue(a.ExternalName)
@@ -100,7 +87,7 @@ func (m *externalServiceModel) set(a externalServiceAPI) {
 			name = types.StringValue(*p.Name)
 		}
 		m.Ports = append(m.Ports, externalServicePortModel{
-			Name: name, Port: types.Int64Value(p.Port), Protocol: types.StringValue(p.Protocol), TargetPort: types.Int64Value(p.TargetPort),
+			Name: name, Port: types.Int64Value(int64(p.Port)), Protocol: types.StringValue(p.Protocol), TargetPort: types.Int64Value(int64(p.TargetPort)),
 		})
 	}
 }
@@ -111,22 +98,16 @@ func (r *externalServiceResource) Create(ctx context.Context, req resource.Creat
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	ports := make([]map[string]any, 0, len(plan.Ports))
+	in := platform.ExternalService{Name: plan.Name.ValueString(), ExternalName: plan.ExternalName.ValueString()}
 	for _, p := range plan.Ports {
-		port := map[string]any{"port": p.Port.ValueInt64(), "targetPort": p.TargetPort.ValueInt64(), "protocol": p.Protocol.ValueString()}
+		port := platform.ServicePort{Port: int(p.Port.ValueInt64()), TargetPort: int(p.TargetPort.ValueInt64()), Protocol: p.Protocol.ValueString()}
 		if !p.Name.IsNull() {
-			port["name"] = p.Name.ValueString()
+			name := p.Name.ValueString()
+			port.Name = &name
 		}
-		ports = append(ports, port)
+		in.Ports = append(in.Ports, port)
 	}
-	var out struct {
-		Created externalServiceAPI `json:"createExternalService"`
-	}
-	err := r.api.Do(ctx, `mutation($input: CreateExternalServiceInput!) { createExternalService(input: $input) { `+externalServiceFields+` } }`,
-		map[string]any{"input": map[string]any{
-			"name": plan.Name.ValueString(), "externalName": plan.ExternalName.ValueString(), "ports": ports,
-		}}, &out)
-	if err != nil {
+	if _, err := r.api.CreateExternalService(ctx, in); err != nil {
 		apiError(&resp.Diagnostics, "create the external service", err)
 		return
 	}
@@ -142,20 +123,16 @@ func (r *externalServiceResource) Read(ctx context.Context, req resource.ReadReq
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		Service *externalServiceAPI `json:"externalService"`
-	}
-	err := r.api.Do(ctx, `query($id: ID!) { externalService(id: $id) { `+externalServiceFields+` } }`,
-		map[string]any{"id": state.Name.ValueString()}, &out)
-	if err != nil && !platform.IsNotFound(err) {
-		apiError(&resp.Diagnostics, "read the external service", err)
-		return
-	}
-	if out.Service == nil {
+	service, err := r.api.GetExternalService(ctx, state.Name.ValueString())
+	if platform.IsNotFound(err) {
 		resp.State.RemoveResource(ctx)
 		return
 	}
-	state.set(*out.Service)
+	if err != nil {
+		apiError(&resp.Diagnostics, "read the external service", err)
+		return
+	}
+	state.set(*service)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -172,8 +149,7 @@ func (r *externalServiceResource) Delete(ctx context.Context, req resource.Delet
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	err := r.api.Do(ctx, `mutation($id: ID!) { deleteExternalService(id: $id) }`,
-		map[string]any{"id": state.Name.ValueString()}, nil)
+	err := r.api.DeleteExternalService(ctx, state.Name.ValueString())
 	if err != nil && !platform.IsNotFound(err) {
 		apiError(&resp.Diagnostics, "delete the external service", err)
 	}

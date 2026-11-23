@@ -20,17 +20,6 @@ import (
 	"github.com/theorigamicorporation/rsodev-go/platform"
 )
 
-const sshKeyFields = `id name scope keyType fingerprint publicKey`
-
-type sshKeyAPI struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Scope       string `json:"scope"`
-	KeyType     string `json:"keyType"`
-	Fingerprint string `json:"fingerprint"`
-	PublicKey   string `json:"publicKey"`
-}
-
 type sshKeyResource struct{ api *platform.Client }
 
 type sshKeyModel struct {
@@ -79,13 +68,7 @@ func (r *sshKeyResource) Configure(_ context.Context, req resource.ConfigureRequ
 	r.api = apiClient(req.ProviderData, &resp.Diagnostics)
 }
 
-// personalOp picks the operation for the key's scope.
-func personalOp(scope, shared, personal string) string {
-	if strings.EqualFold(scope, "personal") {
-		return personal
-	}
-	return shared
-}
+func personal(scope string) bool { return strings.EqualFold(scope, "personal") }
 
 // keyBody is the part the API stores: type and base64, without the comment.
 func keyBody(line string) string {
@@ -96,7 +79,7 @@ func keyBody(line string) string {
 	return fields[0] + " " + fields[1]
 }
 
-func (m *sshKeyModel) set(a sshKeyAPI) {
+func (m *sshKeyModel) set(a platform.SSHKey) {
 	m.ID = types.StringValue(a.ID)
 	m.Name = types.StringValue(a.Name)
 	m.Scope = types.StringValue(strings.ToLower(a.Scope))
@@ -116,18 +99,16 @@ func (r *sshKeyResource) Create(ctx context.Context, req resource.CreateRequest,
 		return
 	}
 	// A shared key and a personal one are separate operations with separate permissions.
-	op := personalOp(plan.Scope.ValueString(), "addSshKey", "addPersonalSshKey")
-	var out map[string]sshKeyAPI
-	err := r.api.Do(ctx, `mutation($input: AddSshKeyInput!) { `+op+`(input: $input) { `+sshKeyFields+` } }`,
-		map[string]any{"input": map[string]any{
-			"name":      plan.Name.ValueString(),
-			"publicKey": strings.TrimSpace(plan.PublicKey.ValueString()),
-		}}, &out)
+	add := r.api.AddSSHKey
+	if personal(plan.Scope.ValueString()) {
+		add = r.api.AddPersonalSSHKey
+	}
+	created, err := add(ctx, plan.Name.ValueString(), strings.TrimSpace(plan.PublicKey.ValueString()))
 	if err != nil {
 		apiError(&resp.Diagnostics, "add the SSH key", err)
 		return
 	}
-	plan.set(out[op])
+	plan.set(*created)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -137,20 +118,16 @@ func (r *sshKeyResource) Read(ctx context.Context, req resource.ReadRequest, res
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		Key *sshKeyAPI `json:"sshKey"`
-	}
-	err := r.api.Do(ctx, `query($id: ID!) { sshKey(id: $id) { `+sshKeyFields+` } }`,
-		map[string]any{"id": state.ID.ValueString()}, &out)
-	if err != nil && !platform.IsNotFound(err) {
-		apiError(&resp.Diagnostics, "read the SSH key", err)
-		return
-	}
-	if out.Key == nil {
+	key, err := r.api.GetSSHKey(ctx, state.ID.ValueString())
+	if platform.IsNotFound(err) {
 		resp.State.RemoveResource(ctx)
 		return
 	}
-	state.set(*out.Key)
+	if err != nil {
+		apiError(&resp.Diagnostics, "read the SSH key", err)
+		return
+	}
+	state.set(*key)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -163,9 +140,11 @@ func (r *sshKeyResource) Update(ctx context.Context, req resource.UpdateRequest,
 		return
 	}
 	if plan.Name.ValueString() != state.Name.ValueString() {
-		op := personalOp(state.Scope.ValueString(), "renameSshKey", "renamePersonalSshKey")
-		err := r.api.Do(ctx, `mutation($id: ID!, $name: String!) { `+op+`(id: $id, name: $name) { id name } }`,
-			map[string]any{"id": state.ID.ValueString(), "name": plan.Name.ValueString()}, nil)
+		rename := r.api.RenameSSHKey
+		if personal(state.Scope.ValueString()) {
+			rename = r.api.RenamePersonalSSHKey
+		}
+		_, err := rename(ctx, state.ID.ValueString(), plan.Name.ValueString())
 		if err != nil {
 			apiError(&resp.Diagnostics, "rename the SSH key", err)
 			return
@@ -180,9 +159,11 @@ func (r *sshKeyResource) Delete(ctx context.Context, req resource.DeleteRequest,
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	op := personalOp(state.Scope.ValueString(), "deleteSshKey", "deletePersonalSshKey")
-	err := r.api.Do(ctx, `mutation($id: ID!) { `+op+`(id: $id) }`,
-		map[string]any{"id": state.ID.ValueString()}, nil)
+	remove := r.api.DeleteSSHKey
+	if personal(state.Scope.ValueString()) {
+		remove = r.api.DeletePersonalSSHKey
+	}
+	err := remove(ctx, state.ID.ValueString())
 	if err != nil && !platform.IsNotFound(err) {
 		apiError(&resp.Diagnostics, "delete the SSH key", err)
 	}
@@ -226,26 +207,21 @@ func (d *sshKeyDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		Keys []struct {
-			sshKeyAPI
-			Usable bool `json:"usable"`
-		} `json:"sshKeys"`
-	}
-	if err := d.api.Do(ctx, `query { sshKeys { `+sshKeyFields+` usable } }`, nil, &out); err != nil {
+	keys, err := d.api.ListSSHKeys(ctx)
+	if err != nil {
 		apiError(&resp.Diagnostics, "list SSH keys", err)
 		return
 	}
 	// A shared key wins over a personal one of the same name; a key the caller
 	// cannot install is never returned.
-	var found *sshKeyAPI
-	for i := range out.Keys {
-		k := out.Keys[i]
+	var found *platform.SSHKey
+	for i := range keys {
+		k := keys[i]
 		if k.Name != model.Name.ValueString() || !k.Usable {
 			continue
 		}
 		if found == nil || k.Scope == "TENANT" {
-			found = &out.Keys[i].sshKeyAPI
+			found = &keys[i]
 		}
 	}
 	if found == nil {

@@ -62,22 +62,22 @@ func (r *postgresDatabaseResource) Configure(_ context.Context, req resource.Con
 	r.api = apiClient(req.ProviderData, &resp.Diagnostics)
 }
 
-type postgresDatabaseAPI struct {
-	Name          string  `json:"name"`
-	Owner         string  `json:"owner"`
-	ReclaimPolicy *string `json:"databaseReclaimPolicy"`
-	ClusterName   string  `json:"clusterName"`
-}
-
-func (m *postgresDatabaseModel) set(a postgresDatabaseAPI) {
-	m.ID = types.StringValue(a.ClusterName + "/" + a.Name)
-	m.Cluster = types.StringValue(a.ClusterName)
+func (m *postgresDatabaseModel) set(a platform.PostgresDatabase) {
+	m.ID = types.StringValue(a.Cluster + "/" + a.Name)
+	m.Cluster = types.StringValue(a.Cluster)
 	m.Name = types.StringValue(a.Name)
 	m.Owner = types.StringValue(a.Owner)
-	// The operator's own default when the object carries none.
+	// The platform's own default when the database carries none.
 	m.ReclaimPolicy = types.StringValue("retain")
 	if a.ReclaimPolicy != nil && *a.ReclaimPolicy != "" {
 		m.ReclaimPolicy = types.StringValue(*a.ReclaimPolicy)
+	}
+}
+
+func (m *postgresDatabaseModel) input() platform.PostgresDatabase {
+	return platform.PostgresDatabase{
+		Cluster: m.Cluster.ValueString(), Name: m.Name.ValueString(), Owner: m.Owner.ValueString(),
+		ReclaimPolicy: textPtr(m.ReclaimPolicy),
 	}
 }
 
@@ -87,20 +87,7 @@ func (r *postgresDatabaseResource) Create(ctx context.Context, req resource.Crea
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		DB postgresDatabaseAPI `json:"createPostgresDatabase"`
-	}
-	cluster, err := r.api.ClusterID(ctx)
-	if err != nil {
-		apiError(&resp.Diagnostics, "find the region's cluster", err)
-		return
-	}
-	err = r.api.Do(ctx, `mutation($c: ID!, $ns: String!, $input: DatabaseInput!) { createPostgresDatabase(clusterId: $c, namespace: $ns, input: $input) { name owner databaseReclaimPolicy clusterName } }`,
-		map[string]any{"c": cluster, "ns": r.api.Tenant(), "input": map[string]any{
-			"name": plan.Name.ValueString(), "owner": plan.Owner.ValueString(),
-			"databaseReclaimPolicy": plan.ReclaimPolicy.ValueString(), "clusterName": plan.Cluster.ValueString(),
-		}}, &out)
-	if err != nil {
+	if _, err := r.api.CreatePostgresDatabase(ctx, plan.input()); err != nil {
 		apiError(&resp.Diagnostics, "create the database", err)
 		return
 	}
@@ -114,23 +101,12 @@ func (r *postgresDatabaseResource) Read(ctx context.Context, req resource.ReadRe
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		List struct {
-			Items []postgresDatabaseAPI `json:"items"`
-		} `json:"postgresDatabasesByCluster"`
-	}
-	cluster, err := r.api.ClusterID(ctx)
-	if err != nil {
-		apiError(&resp.Diagnostics, "find the region's cluster", err)
-		return
-	}
-	err = r.api.Do(ctx, `query($c: ID!, $ns: String!, $cn: String!) { postgresDatabasesByCluster(clusterId: $c, namespace: $ns, clusterName: $cn) { items { name owner databaseReclaimPolicy clusterName } } }`,
-		map[string]any{"c": cluster, "ns": r.api.Tenant(), "cn": state.Cluster.ValueString()}, &out)
+	databases, err := r.api.ListPostgresDatabases(ctx, state.Cluster.ValueString())
 	if err != nil && !platform.IsNotFound(err) {
 		apiError(&resp.Diagnostics, "read the database", err)
 		return
 	}
-	for _, db := range out.List.Items {
+	for _, db := range databases {
 		if db.Name == state.Name.ValueString() {
 			state.set(db)
 			resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
@@ -146,20 +122,7 @@ func (r *postgresDatabaseResource) Update(ctx context.Context, req resource.Upda
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		DB postgresDatabaseAPI `json:"updatePostgresDatabase"`
-	}
-	cluster, err := r.api.ClusterID(ctx)
-	if err != nil {
-		apiError(&resp.Diagnostics, "find the region's cluster", err)
-		return
-	}
-	err = r.api.Do(ctx, `mutation($c: ID!, $ns: String!, $input: UpdateDatabaseInput!) { updatePostgresDatabase(clusterId: $c, namespace: $ns, input: $input) { name owner databaseReclaimPolicy clusterName } }`,
-		map[string]any{"c": cluster, "ns": r.api.Tenant(), "input": map[string]any{
-			"name": plan.Name.ValueString(), "clusterName": plan.Cluster.ValueString(),
-			"owner": plan.Owner.ValueString(), "databaseReclaimPolicy": plan.ReclaimPolicy.ValueString(),
-		}}, &out)
-	if err != nil {
+	if _, err := r.api.UpdatePostgresDatabase(ctx, plan.input()); err != nil {
 		apiError(&resp.Diagnostics, "update the database", err)
 		return
 	}
@@ -172,13 +135,7 @@ func (r *postgresDatabaseResource) Delete(ctx context.Context, req resource.Dele
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	cluster, err := r.api.ClusterID(ctx)
-	if err != nil {
-		apiError(&resp.Diagnostics, "find the region's cluster", err)
-		return
-	}
-	err = r.api.Do(ctx, `mutation($c: ID!, $ns: String!, $cn: String!, $n: String!) { deletePostgresDatabase(clusterId: $c, namespace: $ns, clusterName: $cn, name: $n) }`,
-		map[string]any{"c": cluster, "ns": r.api.Tenant(), "cn": state.Cluster.ValueString(), "n": state.Name.ValueString()}, nil)
+	err := r.api.DeletePostgresDatabase(ctx, state.Cluster.ValueString(), state.Name.ValueString())
 	if err != nil && !platform.IsNotFound(err) {
 		apiError(&resp.Diagnostics, "delete the database", err)
 	}

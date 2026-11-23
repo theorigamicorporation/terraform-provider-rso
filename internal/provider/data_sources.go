@@ -54,22 +54,14 @@ func (d *instanceTemplatesDataSource) Configure(_ context.Context, req datasourc
 }
 
 func (d *instanceTemplatesDataSource) Read(ctx context.Context, _ datasource.ReadRequest, resp *datasource.ReadResponse) {
-	var out struct {
-		All struct {
-			Items []struct {
-				ID          string  `json:"id"`
-				Name        string  `json:"name"`
-				Description *string `json:"description"`
-			} `json:"items"`
-		} `json:"allQemuTemplates"`
-	}
-	if err := d.api.Do(ctx, `query { allQemuTemplates { items { id name description } } }`, nil, &out); err != nil {
+	templates, err := d.api.ListInstanceTemplates(ctx)
+	if err != nil {
 		apiError(&resp.Diagnostics, "list instance templates", err)
 		return
 	}
-	objects := make([]attr.Value, 0, len(out.All.Items))
+	objects := make([]attr.Value, 0, len(templates))
 	byName := map[string]attr.Value{}
-	for _, t := range out.All.Items {
+	for _, t := range templates {
 		desc := ""
 		if t.Description != nil {
 			desc = *t.Description
@@ -105,7 +97,7 @@ func (d *quotaDataSource) Metadata(_ context.Context, req datasource.MetadataReq
 }
 
 func (d *quotaDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
-	desc := " Keys: `vcpu`, `ramGb`, `diskGb`, `vms`, `ksvcs`, `pgClusters`."
+	desc := " Keys include `vcpu`, `ramGb`, `diskGb`, `vms`, `apps`, `pgClusters`, `buckets`."
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "The tenant's current usage against its quotas.",
 		Attributes: map[string]schema.Attribute{
@@ -121,26 +113,20 @@ func (d *quotaDataSource) Configure(_ context.Context, req datasource.ConfigureR
 }
 
 func (d *quotaDataSource) Read(ctx context.Context, _ datasource.ReadRequest, resp *datasource.ReadResponse) {
-	var out struct {
-		Quota []struct {
-			Resource string  `json:"resource"`
-			Used     float64 `json:"used"`
-			Limit    float64 `json:"limit"`
-		} `json:"quota"`
-	}
-	if err := d.api.Do(ctx, `query { quota { resource used limit } }`, nil, &out); err != nil {
+	quota, err := d.api.Quota(ctx)
+	if err != nil {
 		apiError(&resp.Diagnostics, "read quotas", err)
 		return
 	}
 	used, limit, remaining := map[string]attr.Value{}, map[string]attr.Value{}, map[string]attr.Value{}
-	for _, q := range out.Quota {
-		used[q.Resource] = types.Float64Value(q.Used)
-		limit[q.Resource] = types.Float64Value(q.Limit)
+	for _, q := range quota {
+		used[q.Name] = types.Float64Value(q.Used)
+		limit[q.Name] = types.Float64Value(q.Limit)
 		left := q.Limit - q.Used
 		if left < 0 {
 			left = 0
 		}
-		remaining[q.Resource] = types.Float64Value(left)
+		remaining[q.Name] = types.Float64Value(left)
 	}
 	var model quotaModel
 	var diags = resp.Diagnostics
@@ -202,25 +188,17 @@ func (d *costEstimateDataSource) Read(ctx context.Context, req datasource.ReadRe
 	if !model.InstanceCount.IsNull() {
 		count = model.InstanceCount.ValueInt64()
 	}
-	var out struct {
-		Estimate struct {
-			Currency     string  `json:"currency"`
-			HourlyTotal  float64 `json:"hourlyTotal"`
-			MonthlyTotal float64 `json:"monthlyTotal"`
-		} `json:"costEstimate"`
-	}
-	err := d.api.Do(ctx, `query($input: CostEstimateInput!) { costEstimate(input: $input) { currency hourlyTotal monthlyTotal } }`,
-		map[string]any{"input": map[string]any{"instances": []map[string]any{{
-			"vcpu": model.InstanceVCPU.ValueFloat64(), "ramGb": model.InstanceRAMGB.ValueFloat64(),
-			"diskGb": model.InstanceDiskGB.ValueFloat64(), "count": count,
-		}}}}, &out)
+	estimate, err := d.api.CostEstimate(ctx, platform.EstimateInput{Instances: []platform.EstimateItem{{
+		VCPU: model.InstanceVCPU.ValueFloat64(), RAMGB: model.InstanceRAMGB.ValueFloat64(),
+		DiskGB: model.InstanceDiskGB.ValueFloat64(), Count: int(count),
+	}}})
 	if err != nil {
 		apiError(&resp.Diagnostics, "estimate the cost", err)
 		return
 	}
-	model.Currency = types.StringValue(out.Estimate.Currency)
-	model.Hourly = types.Float64Value(out.Estimate.HourlyTotal)
-	model.Monthly = types.Float64Value(out.Estimate.MonthlyTotal)
+	model.Currency = types.StringValue(estimate.Currency)
+	model.Hourly = types.Float64Value(estimate.HourlyTotal)
+	model.Monthly = types.Float64Value(estimate.MonthlyTotal)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
 }
 

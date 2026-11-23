@@ -37,17 +37,27 @@ func stringOrNull(v string) types.String {
 	return types.StringValue(v)
 }
 
-// optionalString sets key in m when the attribute has a value.
-func optionalString(m map[string]any, key string, v types.String) {
-	if !v.IsNull() && !v.IsUnknown() && v.ValueString() != "" {
-		m[key] = v.ValueString()
-	}
-}
-
-// strPtr is the value for an optional API argument: nil when unset.
-func strPtr(v types.String) any {
+// textPtr is an optional API value: nil when the attribute is unset.
+func textPtr(v types.String) *string {
 	if v.IsNull() || v.IsUnknown() || v.ValueString() == "" {
 		return nil
 	}
-	return v.ValueString()
+	text := v.ValueString()
+	return &text
+}
+
+// resourcesOf is the requests and limits of a workload, nil when none is set.
+func resourcesOf(cpuRequest, memoryRequest, cpuLimit, memoryLimit types.String) *platform.Resources {
+	list := func(cpu, memory types.String) *platform.ResourceList {
+		c, m := textPtr(cpu), textPtr(memory)
+		if c == nil && m == nil {
+			return nil
+		}
+		return &platform.ResourceList{CPU: c, Memory: m}
+	}
+	requests, limits := list(cpuRequest, memoryRequest), list(cpuLimit, memoryLimit)
+	if requests == nil && limits == nil {
+		return nil
+	}
+	return &platform.Resources{Requests: requests, Limits: limits}
 }

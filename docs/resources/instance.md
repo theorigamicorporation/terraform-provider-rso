@@ -63,7 +63,6 @@ output "instance_vmid" {
 ### Read-Only
 
 - `id` (String) The ID of this resource.
-- `node` (String) Hypervisor node the VM runs on.
 - `status` (String) Power state: `running` or `stopped`.
 - `vmid` (Number) Numeric id of the VM.
 

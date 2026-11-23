@@ -23,6 +23,9 @@ import (
 	"github.com/theorigamicorporation/rsodev-go/platform"
 )
 
+// rootDisk is the name of an instance's first disk.
+const rootDisk = "scsi0"
+
 type instanceResource struct{ api *platform.Client }
 
 type instanceModel struct {
@@ -38,7 +41,6 @@ type instanceModel struct {
 	SSHKeyIDs    types.List   `tfsdk:"ssh_key_ids"`
 	Password     types.String `tfsdk:"password"`
 	Status       types.String `tfsdk:"status"`
-	Node         types.String `tfsdk:"node"`
 }
 
 func NewInstanceResource() resource.Resource { return &instanceResource{} }
@@ -84,7 +86,6 @@ func (r *instanceResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				MarkdownDescription: "Password for the default user through cloud-init. Prefer `ssh_public_key`.",
 			},
 			"status": schema.StringAttribute{Computed: true, MarkdownDescription: "Power state: `running` or `stopped`."},
-			"node":   schema.StringAttribute{Computed: true, MarkdownDescription: "Hypervisor node the VM runs on.", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 		},
 	}
 }
@@ -93,55 +94,23 @@ func (r *instanceResource) Configure(_ context.Context, req resource.ConfigureRe
 	r.api = apiClient(req.ProviderData, &resp.Diagnostics)
 }
 
-type instanceAPI struct {
-	VMID   int64   `json:"vmid"`
-	Name   *string `json:"name"`
-	Status *string `json:"status"`
-	Node   *string `json:"node"`
-	CPUs   *int64  `json:"cpus"`
-	Config struct {
-		Cores  *int64  `json:"cores"`
-		Memory *string `json:"memory"`
-	} `json:"config"`
-}
-
-const instanceFields = `vmid name status node cpus config { cores memory }`
-
-func (r *instanceResource) get(ctx context.Context, vmid int64) (*instanceAPI, error) {
-	var out struct {
-		Qemu *instanceAPI `json:"qemu"`
+func (r *instanceResource) get(ctx context.Context, id int64) (*platform.Instance, error) {
+	instance, err := r.api.GetInstance(ctx, int(id))
+	if platform.IsNotFound(err) {
+		return nil, nil
 	}
-	err := r.api.Do(ctx, `query($id: ID!) { qemu(id: $id) { `+instanceFields+` } }`,
-		map[string]any{"id": strconv.FormatInt(vmid, 10)}, &out)
 	if err != nil {
-		if platform.IsNotFound(err) {
-			return nil, nil
-		}
 		return nil, err
 	}
-	return out.Qemu, nil
+	if instance.ID == 0 {
+		return nil, nil
+	}
+	return instance, nil
 }
 
-func (r *instanceResource) findByName(ctx context.Context, name string) (*instanceAPI, error) {
-	var out struct {
-		All struct {
-			Items []instanceAPI `json:"items"`
-		} `json:"allQemus"`
-	}
-	if err := r.api.Do(ctx, `query { allQemus { items { `+instanceFields+` } } }`, nil, &out); err != nil {
-		return nil, err
-	}
-	for i := range out.All.Items {
-		if out.All.Items[i].Name != nil && *out.All.Items[i].Name == name {
-			return &out.All.Items[i], nil
-		}
-	}
-	return nil, nil
-}
-
-func (m *instanceModel) set(a *instanceAPI) {
-	m.VMID = types.Int64Value(a.VMID)
-	m.ID = types.StringValue(strconv.FormatInt(a.VMID, 10))
+func (m *instanceModel) set(a *platform.Instance) {
+	m.VMID = types.Int64Value(int64(a.ID))
+	m.ID = types.StringValue(strconv.Itoa(a.ID))
 	if a.Name != nil {
 		m.Name = types.StringValue(*a.Name)
 	}
@@ -150,13 +119,8 @@ func (m *instanceModel) set(a *instanceAPI) {
 		status = *a.Status
 	}
 	m.Status = types.StringValue(status)
-	node := ""
-	if a.Node != nil {
-		node = *a.Node
-	}
-	m.Node = types.StringValue(node)
 	if a.Config.Cores != nil {
-		m.CPUs = types.Int64Value(*a.Config.Cores)
+		m.CPUs = types.Int64Value(int64(*a.Config.Cores))
 	}
 	if a.Config.Memory != nil {
 		if mb, err := strconv.ParseInt(*a.Config.Memory, 10, 64); err == nil {
@@ -171,44 +135,35 @@ func (r *instanceResource) Create(ctx context.Context, req resource.CreateReques
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	input := map[string]any{
-		"templateVmId": plan.Template.ValueString(),
-		"name":         plan.Name.ValueString(),
-		"cpus":         plan.CPUs.ValueInt64(),
-		"memory":       plan.MemoryMB.ValueInt64(),
-		"rootDiskSize": plan.RootDiskGB.ValueInt64(),
-	}
-	for key, v := range map[string]types.String{"description": plan.Description, "sshKey": plan.SSHPublicKey, "password": plan.Password} {
-		if s := strPtr(v); s != nil {
-			input[key] = s
-		}
+	input := platform.CreateInstanceInput{
+		Template:    plan.Template.ValueString(),
+		Name:        plan.Name.ValueString(),
+		CPUs:        int(plan.CPUs.ValueInt64()),
+		MemoryMB:    int(plan.MemoryMB.ValueInt64()),
+		RootDiskGB:  int(plan.RootDiskGB.ValueInt64()),
+		Description: textPtr(plan.Description),
+		SSHKey:      textPtr(plan.SSHPublicKey),
+		Password:    textPtr(plan.Password),
 	}
 	if !plan.SSHKeyIDs.IsNull() && !plan.SSHKeyIDs.IsUnknown() {
-		var ids []string
-		resp.Diagnostics.Append(plan.SSHKeyIDs.ElementsAs(ctx, &ids, false)...)
+		resp.Diagnostics.Append(plan.SSHKeyIDs.ElementsAs(ctx, &input.SSHKeyIDs, false)...)
 		if resp.Diagnostics.HasError() {
 			return
 		}
-		if len(ids) > 0 {
-			input["sshKeyIds"] = ids
-		}
 	}
-	var out struct {
-		TaskID string `json:"createQemuFromTemplate"`
-	}
-	if err := r.api.Do(ctx, `mutation($input: CreateQemuFromTemplate!) { createQemuFromTemplate(input: $input) }`,
-		map[string]any{"input": input}, &out); err != nil {
+	taskID, err := r.api.CreateInstance(ctx, input)
+	if err != nil {
 		apiError(&resp.Diagnostics, "create the instance", err)
 		return
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
-	progress, err := r.api.WaitForTask(waitCtx, out.TaskID, 5*time.Second)
+	progress, err := r.api.WaitForTask(waitCtx, taskID, 5*time.Second)
 	if err != nil {
 		apiError(&resp.Diagnostics, "create the instance", err)
 		return
 	}
-	var vm *instanceAPI
+	var vm *platform.Instance
 	if progress.Result != nil {
 		var result struct {
 			VMID int64 `json:"vmid"`
@@ -218,11 +173,11 @@ func (r *instanceResource) Create(ctx context.Context, req resource.CreateReques
 		}
 	}
 	if vm == nil && err == nil {
-		vm, err = r.findByName(ctx, plan.Name.ValueString())
+		vm, err = r.api.FindInstanceByName(ctx, plan.Name.ValueString())
 	}
 	if err != nil || vm == nil {
 		resp.Diagnostics.AddError("Instance created but not found",
-			fmt.Sprintf("The clone task %s finished but the VM %q could not be read back (%v).", out.TaskID, plan.Name.ValueString(), err))
+			fmt.Sprintf("The create task %s finished but the instance %q could not be read back (%v).", taskID, plan.Name.ValueString(), err))
 		return
 	}
 	cpus, mem := plan.CPUs, plan.MemoryMB
@@ -259,8 +214,7 @@ func (r *instanceResource) Update(ctx context.Context, req resource.UpdateReques
 	}
 	vmid := state.VMID.ValueInt64()
 	if !plan.CPUs.Equal(state.CPUs) || !plan.MemoryMB.Equal(state.MemoryMB) {
-		err := r.api.Do(ctx, `mutation($input: ResizeQemu!) { resizeQemu(input: $input) }`,
-			map[string]any{"input": map[string]any{"vmid": vmid, "cpus": plan.CPUs.ValueInt64(), "memory": plan.MemoryMB.ValueInt64()}}, nil)
+		err := r.api.ResizeInstance(ctx, int(vmid), int(plan.CPUs.ValueInt64()), int(plan.MemoryMB.ValueInt64()))
 		if err != nil {
 			apiError(&resp.Diagnostics, "resize the instance", err)
 			return
@@ -272,19 +226,18 @@ func (r *instanceResource) Update(ctx context.Context, req resource.UpdateReques
 				"root_disk_gb can only be increased. Recreate the instance to get a smaller disk.")
 			return
 		}
-		err := r.api.Do(ctx, `mutation($input: ResizeQemuDisk!) { resizeQemuDisk(input: $input) }`,
-			map[string]any{"input": map[string]any{"vmid": vmid, "disk": "scsi0", "size": plan.RootDiskGB.ValueInt64()}}, nil)
+		err := r.api.ResizeInstanceDisk(ctx, int(vmid), rootDisk, int(plan.RootDiskGB.ValueInt64()))
 		if err != nil {
 			apiError(&resp.Diagnostics, "resize the root disk", err)
 			return
 		}
 	}
-	plan.ID, plan.VMID, plan.Node, plan.Status = state.ID, state.VMID, state.Node, state.Status
+	plan.ID, plan.VMID, plan.Status = state.ID, state.VMID, state.Status
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
 // waitFor polls the VM until done(vm) is true; a missing VM is passed as nil.
-func (r *instanceResource) waitFor(ctx context.Context, vmid int64, timeout time.Duration, done func(*instanceAPI) bool) error {
+func (r *instanceResource) waitFor(ctx context.Context, vmid int64, timeout time.Duration, done func(*platform.Instance) bool) error {
 	deadline := time.Now().Add(timeout)
 	for {
 		vm, err := r.get(ctx, vmid)
@@ -322,22 +275,22 @@ func (r *instanceResource) Delete(ctx context.Context, req resource.DeleteReques
 	}
 	// A running VM cannot be destroyed: stop it first and wait.
 	if vm.Status != nil && *vm.Status == "running" {
-		if err := r.api.Do(ctx, `mutation($id: Int!) { stopQemu(vmid: $id) }`, map[string]any{"id": vmid}, nil); err != nil {
+		if err := r.api.StopInstance(ctx, int(vmid)); err != nil {
 			apiError(&resp.Diagnostics, "stop the instance", err)
 			return
 		}
-		if err := r.waitFor(ctx, vmid, 5*time.Minute, func(v *instanceAPI) bool {
+		if err := r.waitFor(ctx, vmid, 5*time.Minute, func(v *platform.Instance) bool {
 			return v == nil || (v.Status != nil && *v.Status == "stopped")
 		}); err != nil {
 			apiError(&resp.Diagnostics, "wait for the instance to stop", err)
 			return
 		}
 	}
-	if err := r.api.Do(ctx, `mutation($id: Int!) { deleteQemu(vmid: $id) }`, map[string]any{"id": vmid}, nil); err != nil && !platform.IsNotFound(err) {
+	if err := r.api.DeleteInstance(ctx, int(vmid)); err != nil && !platform.IsNotFound(err) {
 		apiError(&resp.Diagnostics, "delete the instance", err)
 		return
 	}
-	if err := r.waitFor(ctx, vmid, 10*time.Minute, func(v *instanceAPI) bool { return v == nil }); err != nil {
+	if err := r.waitFor(ctx, vmid, 10*time.Minute, func(v *platform.Instance) bool { return v == nil }); err != nil {
 		apiError(&resp.Diagnostics, "wait for the instance to be deleted", err)
 	}
 }

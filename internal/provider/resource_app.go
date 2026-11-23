@@ -20,11 +20,6 @@ import (
 	"github.com/theorigamicorporation/rsodev-go/platform"
 )
 
-const (
-	annMinScale = "autoscaling.knative.dev/minScale"
-	annMaxScale = "autoscaling.knative.dev/maxScale"
-)
-
 type appResource struct{ api *platform.Client }
 
 type appModel struct {
@@ -51,7 +46,7 @@ func (r *appResource) Metadata(_ context.Context, req resource.MetadataRequest, 
 
 func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "A serverless app: one container image served over HTTPS, scaled by request load (Knative). " +
+		MarkdownDescription: "A serverless app: one container image served over HTTPS, scaled by request load. " +
 			"Billed on the CPU and memory it actually uses.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
@@ -94,16 +89,8 @@ func (r *appResource) Configure(_ context.Context, req resource.ConfigureRequest
 	r.api = apiClient(req.ProviderData, &resp.Diagnostics)
 }
 
-func resourceList(cpu, memory types.String) any {
-	c, m := strPtr(cpu), strPtr(memory)
-	if c == nil && m == nil {
-		return nil
-	}
-	return map[string]any{"cpu": c, "memory": m}
-}
-
-func (m *appModel) input(ctx context.Context) map[string]any {
-	env := []map[string]any{}
+func (m *appModel) input(ctx context.Context) platform.AppInput {
+	env := []platform.EnvVar{}
 	if !m.Env.IsNull() && !m.Env.IsUnknown() {
 		values := map[string]string{}
 		_ = m.Env.ElementsAs(ctx, &values, false)
@@ -113,58 +100,33 @@ func (m *appModel) input(ctx context.Context) map[string]any {
 		}
 		sort.Strings(names)
 		for _, name := range names {
-			env = append(env, map[string]any{"name": name, "value": values[name]})
+			value := values[name]
+			env = append(env, platform.EnvVar{Name: name, Value: &value})
 		}
 	}
-	annotations := []map[string]any{{"key": annMinScale, "value": strconv.FormatInt(m.MinScale.ValueInt64(), 10)}}
+	annotations := []platform.KeyValue{{Key: annMinScale, Value: strconv.FormatInt(m.MinScale.ValueInt64(), 10)}}
 	if !m.MaxScale.IsNull() && !m.MaxScale.IsUnknown() {
-		annotations = append(annotations, map[string]any{"key": annMaxScale, "value": strconv.FormatInt(m.MaxScale.ValueInt64(), 10)})
+		annotations = append(annotations, platform.KeyValue{Key: annMaxScale, Value: strconv.FormatInt(m.MaxScale.ValueInt64(), 10)})
 	}
-	container := map[string]any{
-		"image": m.Image.ValueString(),
-		"env":   env,
-		"ports": []map[string]any{{"containerPort": m.Port.ValueInt64()}},
+	spec := platform.AppSpec{Containers: []platform.AppContainer{{
+		Image:     m.Image.ValueString(),
+		Env:       env,
+		Ports:     []platform.ContainerPort{{ContainerPort: int(m.Port.ValueInt64())}},
+		Resources: resourcesOf(m.CPURequest, m.MemoryRequest, m.CPULimit, m.MemoryLimit),
+	}}}
+	if s := textPtr(m.ImagePullSecret); s != nil {
+		spec.ImagePullSecrets = []platform.PullSecret{{Name: *s}}
 	}
-	resources := map[string]any{}
-	if v := resourceList(m.CPURequest, m.MemoryRequest); v != nil {
-		resources["requests"] = v
-	}
-	if v := resourceList(m.CPULimit, m.MemoryLimit); v != nil {
-		resources["limits"] = v
-	}
-	if len(resources) > 0 {
-		container["resources"] = resources
-	}
-	spec := map[string]any{"containers": []map[string]any{container}}
-	if s := strPtr(m.ImagePullSecret); s != nil {
-		spec["imagePullSecrets"] = []map[string]any{{"name": s}}
-	}
-	return map[string]any{
-		"name": m.Name.ValueString(),
-		"template": map[string]any{
-			"metadata": map[string]any{"annotations": annotations},
-			"spec":     spec,
+	return platform.AppInput{
+		Name: m.Name.ValueString(),
+		Template: platform.AppTemplate{
+			Metadata: &platform.AppTemplateMetadata{Annotations: annotations},
+			Spec:     spec,
 		},
 	}
 }
 
-const appFields = `name namespace status { url latestReadyRevisionName } template { spec { containers { image } } }`
-
-type appAPI struct {
-	Name   string `json:"name"`
-	Status struct {
-		URL *string `json:"url"`
-	} `json:"status"`
-	Template struct {
-		Spec struct {
-			Containers []struct {
-				Image string `json:"image"`
-			} `json:"containers"`
-		} `json:"spec"`
-	} `json:"template"`
-}
-
-func (m *appModel) set(a appAPI) {
+func (m *appModel) set(a *platform.App) {
 	m.ID = types.StringValue(a.Name)
 	m.Name = types.StringValue(a.Name)
 	if a.Status.URL != nil {
@@ -177,28 +139,9 @@ func (m *appModel) set(a appAPI) {
 	}
 }
 
-func (r *appResource) read(ctx context.Context, name string) (*appAPI, error) {
-	var out struct {
-		App *appAPI `json:"knativeServiceByCluster"`
-	}
-	cluster, err := r.api.ClusterID(ctx)
-	if err != nil {
-		return nil, err
-	}
-	err = r.api.Do(ctx, `query($c: ID!, $n: String!, $ns: String) { knativeServiceByCluster(clusterId: $c, name: $n, namespace: $ns) { `+appFields+` } }`,
-		map[string]any{"c": cluster, "n": name, "ns": r.api.Tenant()}, &out)
-	if err != nil {
-		if platform.IsNotFound(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	return out.App, nil
-}
-
-// waitReady polls until the platform reports the app's URL: Knative fills the
-// status a moment after the create or update call returns.
-func (r *appResource) waitReady(ctx context.Context, name string, first appAPI) (appAPI, error) {
+// waitReady polls until the platform reports the app's URL: the status is
+// filled a moment after the create or update call returns.
+func (r *appResource) waitReady(ctx context.Context, name string, first *platform.App) (*platform.App, error) {
 	current := first
 	deadline := time.Now().Add(3 * time.Minute)
 	for current.Status.URL == nil || *current.Status.URL == "" {
@@ -210,12 +153,12 @@ func (r *appResource) waitReady(ctx context.Context, name string, first appAPI) 
 			return current, ctx.Err()
 		case <-time.After(3 * time.Second):
 		}
-		app, err := r.read(ctx, name)
+		app, err := r.api.FindApp(ctx, name)
 		if err != nil {
 			return current, err
 		}
 		if app != nil {
-			current = *app
+			current = app
 		}
 	}
 	return current, nil
@@ -227,21 +170,12 @@ func (r *appResource) Create(ctx context.Context, req resource.CreateRequest, re
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		App appAPI `json:"createKnativeService"`
-	}
-	cluster, err := r.api.ClusterID(ctx)
-	if err != nil {
-		apiError(&resp.Diagnostics, "find the region's cluster", err)
-		return
-	}
-	err = r.api.Do(ctx, `mutation($c: ID!, $input: KnativeServiceInput!) { createKnativeService(clusterId: $c, input: $input) { `+appFields+` } }`,
-		map[string]any{"c": cluster, "input": plan.input(ctx)}, &out)
+	created, err := r.api.CreateApp(ctx, plan.input(ctx))
 	if err != nil {
 		apiError(&resp.Diagnostics, "create the app", err)
 		return
 	}
-	ready, err := r.waitReady(ctx, plan.Name.ValueString(), out.App)
+	ready, err := r.waitReady(ctx, plan.Name.ValueString(), created)
 	if err != nil {
 		apiError(&resp.Diagnostics, "wait for the app to become ready", err)
 		return
@@ -258,7 +192,7 @@ func (r *appResource) Read(ctx context.Context, req resource.ReadRequest, resp *
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	app, err := r.read(ctx, state.Name.ValueString())
+	app, err := r.api.FindApp(ctx, state.Name.ValueString())
 	if err != nil {
 		apiError(&resp.Diagnostics, "read the app", err)
 		return
@@ -267,7 +201,7 @@ func (r *appResource) Read(ctx context.Context, req resource.ReadRequest, resp *
 		resp.State.RemoveResource(ctx)
 		return
 	}
-	state.set(*app)
+	state.set(app)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -277,21 +211,12 @@ func (r *appResource) Update(ctx context.Context, req resource.UpdateRequest, re
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		App appAPI `json:"updateKnativeService"`
-	}
-	cluster, err := r.api.ClusterID(ctx)
-	if err != nil {
-		apiError(&resp.Diagnostics, "find the region's cluster", err)
-		return
-	}
-	err = r.api.Do(ctx, `mutation($c: ID!, $input: KnativeServiceInput!) { updateKnativeService(clusterId: $c, input: $input) { `+appFields+` } }`,
-		map[string]any{"c": cluster, "input": plan.input(ctx)}, &out)
+	updated, err := r.api.UpdateApp(ctx, plan.input(ctx))
 	if err != nil {
 		apiError(&resp.Diagnostics, "update the app", err)
 		return
 	}
-	ready, err := r.waitReady(ctx, plan.Name.ValueString(), out.App)
+	ready, err := r.waitReady(ctx, plan.Name.ValueString(), updated)
 	if err != nil {
 		apiError(&resp.Diagnostics, "wait for the app to become ready", err)
 		return
@@ -308,13 +233,7 @@ func (r *appResource) Delete(ctx context.Context, req resource.DeleteRequest, re
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	cluster, err := r.api.ClusterID(ctx)
-	if err != nil {
-		apiError(&resp.Diagnostics, "find the region's cluster", err)
-		return
-	}
-	err = r.api.Do(ctx, `mutation($c: ID!, $n: String!, $ns: String!) { deleteKnativeService(clusterId: $c, name: $n, namespace: $ns) }`,
-		map[string]any{"c": cluster, "n": state.Name.ValueString(), "ns": r.api.Tenant()}, nil)
+	err := r.api.DeleteApp(ctx, state.Name.ValueString())
 	if err != nil && !platform.IsNotFound(err) {
 		apiError(&resp.Diagnostics, "delete the app", err)
 	}

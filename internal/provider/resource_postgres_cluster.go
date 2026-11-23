@@ -40,7 +40,7 @@ func (r *postgresClusterResource) Metadata(_ context.Context, req resource.Metad
 
 func (r *postgresClusterResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "A managed PostgreSQL cluster (CloudNativePG) with one primary and optional replicas.",
+		MarkdownDescription: "A managed PostgreSQL cluster with one primary and optional replicas.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"name": schema.StringAttribute{
@@ -70,44 +70,21 @@ func (r *postgresClusterResource) Configure(_ context.Context, req resource.Conf
 	r.api = apiClient(req.ProviderData, &resp.Diagnostics)
 }
 
-func (m *postgresClusterModel) input(namespace string) map[string]any {
-	spec := map[string]any{
-		"instances": m.Instances.ValueInt64(),
-		"storage":   map[string]any{"size": m.StorageSize.ValueString()},
+func (m *postgresClusterModel) input() platform.PostgresClusterInput {
+	return platform.PostgresClusterInput{
+		Name: m.Name.ValueString(),
+		Spec: platform.PostgresSpec{
+			Instances: int(m.Instances.ValueInt64()),
+			Storage:   platform.PostgresStorage{Size: m.StorageSize.ValueString()},
+			Resources: resourcesOf(m.CPURequest, m.MemoryRequest, m.CPULimit, m.MemoryLimit),
+		},
 	}
-	resources := map[string]any{}
-	if v := resourceList(m.CPURequest, m.MemoryRequest); v != nil {
-		resources["requests"] = v
-	}
-	if v := resourceList(m.CPULimit, m.MemoryLimit); v != nil {
-		resources["limits"] = v
-	}
-	if len(resources) > 0 {
-		spec["resources"] = resources
-	}
-	return map[string]any{"name": m.Name.ValueString(), "namespace": namespace, "spec": spec}
 }
 
-const postgresFields = `name namespace spec { instances storage { size } } status { phase url }`
-
-type postgresAPI struct {
-	Name string `json:"name"`
-	Spec struct {
-		Instances int64 `json:"instances"`
-		Storage   struct {
-			Size string `json:"size"`
-		} `json:"storage"`
-	} `json:"spec"`
-	Status *struct {
-		Phase *string `json:"phase"`
-		URL   *string `json:"url"`
-	} `json:"status"`
-}
-
-func (m *postgresClusterModel) set(a postgresAPI, tenant string) {
+func (m *postgresClusterModel) set(a *platform.PostgresCluster, tenant string) {
 	m.ID = types.StringValue(a.Name)
 	m.Name = types.StringValue(a.Name)
-	m.Instances = types.Int64Value(a.Spec.Instances)
+	m.Instances = types.Int64Value(int64(a.Spec.Instances))
 	if a.Spec.Storage.Size != "" {
 		m.StorageSize = types.StringValue(a.Spec.Storage.Size)
 	}
@@ -125,21 +102,12 @@ func (r *postgresClusterResource) Create(ctx context.Context, req resource.Creat
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		PG postgresAPI `json:"createPostgresCluster"`
-	}
-	cluster, err := r.api.ClusterID(ctx)
-	if err != nil {
-		apiError(&resp.Diagnostics, "find the region's cluster", err)
-		return
-	}
-	err = r.api.Do(ctx, `mutation($c: ID!, $input: PostgresClusterInput!) { createPostgresCluster(clusterId: $c, input: $input) { `+postgresFields+` } }`,
-		map[string]any{"c": cluster, "input": plan.input(r.api.Tenant())}, &out)
+	created, err := r.api.CreatePostgresCluster(ctx, plan.input())
 	if err != nil {
 		apiError(&resp.Diagnostics, "create the PostgreSQL cluster", err)
 		return
 	}
-	plan.set(out.PG, r.api.Tenant())
+	plan.set(created, r.api.Tenant())
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -149,25 +117,16 @@ func (r *postgresClusterResource) Read(ctx context.Context, req resource.ReadReq
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		PG *postgresAPI `json:"postgresClusterByCluster"`
-	}
-	cluster, err := r.api.ClusterID(ctx)
-	if err != nil {
-		apiError(&resp.Diagnostics, "find the region's cluster", err)
-		return
-	}
-	err = r.api.Do(ctx, `query($c: ID!, $n: String!, $ns: String) { postgresClusterByCluster(clusterId: $c, name: $n, namespace: $ns) { `+postgresFields+` } }`,
-		map[string]any{"c": cluster, "n": state.Name.ValueString(), "ns": r.api.Tenant()}, &out)
-	if err != nil && !platform.IsNotFound(err) {
-		apiError(&resp.Diagnostics, "read the PostgreSQL cluster", err)
-		return
-	}
-	if out.PG == nil {
+	cluster, err := r.api.GetPostgresCluster(ctx, state.Name.ValueString())
+	if platform.IsNotFound(err) {
 		resp.State.RemoveResource(ctx)
 		return
 	}
-	state.set(*out.PG, r.api.Tenant())
+	if err != nil {
+		apiError(&resp.Diagnostics, "read the PostgreSQL cluster", err)
+		return
+	}
+	state.set(cluster, r.api.Tenant())
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -177,21 +136,12 @@ func (r *postgresClusterResource) Update(ctx context.Context, req resource.Updat
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		PG postgresAPI `json:"updatePostgresCluster"`
-	}
-	cluster, err := r.api.ClusterID(ctx)
-	if err != nil {
-		apiError(&resp.Diagnostics, "find the region's cluster", err)
-		return
-	}
-	err = r.api.Do(ctx, `mutation($c: ID!, $input: PostgresClusterInput!) { updatePostgresCluster(clusterId: $c, input: $input) { `+postgresFields+` } }`,
-		map[string]any{"c": cluster, "input": plan.input(r.api.Tenant())}, &out)
+	updated, err := r.api.UpdatePostgresCluster(ctx, plan.input())
 	if err != nil {
 		apiError(&resp.Diagnostics, "update the PostgreSQL cluster", err)
 		return
 	}
-	plan.set(out.PG, r.api.Tenant())
+	plan.set(updated, r.api.Tenant())
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -201,13 +151,7 @@ func (r *postgresClusterResource) Delete(ctx context.Context, req resource.Delet
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	cluster, err := r.api.ClusterID(ctx)
-	if err != nil {
-		apiError(&resp.Diagnostics, "find the region's cluster", err)
-		return
-	}
-	err = r.api.Do(ctx, `mutation($c: ID!, $n: String!, $ns: String!) { deletePostgresCluster(clusterId: $c, name: $n, namespace: $ns) }`,
-		map[string]any{"c": cluster, "n": state.Name.ValueString(), "ns": r.api.Tenant()}, nil)
+	err := r.api.DeletePostgresCluster(ctx, state.Name.ValueString(), false)
 	if err != nil && !platform.IsNotFound(err) {
 		apiError(&resp.Diagnostics, "delete the PostgreSQL cluster", err)
 	}

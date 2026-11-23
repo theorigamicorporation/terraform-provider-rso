@@ -15,7 +15,7 @@ A named backend at the public edge: an address (usually an instance's IP) and th
 ```terraform
 resource "rso_external_service" "web" {
   name          = "web"
-  external_name = "10.0.0.10"
+  external_name = "198.51.100.10"
 
   ports = [{
     port        = 80

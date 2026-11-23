@@ -59,16 +59,7 @@ func (r *bucketResource) Configure(_ context.Context, req resource.ConfigureRequ
 	r.api = apiClient(req.ProviderData, &resp.Diagnostics)
 }
 
-type bucketAPI struct {
-	Name     string `json:"name"`
-	Bucket   string `json:"bucket"`
-	Endpoint string `json:"endpoint"`
-	Region   string `json:"region"`
-}
-
-const bucketFields = `name bucket endpoint region`
-
-func (m *bucketModel) set(a bucketAPI) {
+func (m *bucketModel) set(a platform.Bucket) {
 	m.ID = types.StringValue(a.Name)
 	m.Name = types.StringValue(a.Name)
 	m.Bucket = types.StringValue(a.Bucket)
@@ -82,16 +73,12 @@ func (r *bucketResource) Create(ctx context.Context, req resource.CreateRequest,
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		Created bucketAPI `json:"createBucket"`
-	}
-	err := r.api.Do(ctx, `mutation($name: String!) { createBucket(name: $name) { `+bucketFields+` } }`,
-		map[string]any{"name": plan.Name.ValueString()}, &out)
+	created, err := r.api.CreateBucket(ctx, plan.Name.ValueString())
 	if err != nil {
 		apiError(&resp.Diagnostics, "create the bucket", err)
 		return
 	}
-	plan.set(out.Created)
+	plan.set(*created)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -101,14 +88,12 @@ func (r *bucketResource) Read(ctx context.Context, req resource.ReadRequest, res
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		Buckets []bucketAPI `json:"buckets"`
-	}
-	if err := r.api.Do(ctx, `query { buckets { `+bucketFields+` } }`, nil, &out); err != nil {
+	buckets, err := r.api.ListBuckets(ctx)
+	if err != nil {
 		apiError(&resp.Diagnostics, "list buckets", err)
 		return
 	}
-	for _, b := range out.Buckets {
+	for _, b := range buckets {
 		if b.Name == state.Name.ValueString() {
 			state.set(b)
 			resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
@@ -130,8 +115,7 @@ func (r *bucketResource) Delete(ctx context.Context, req resource.DeleteRequest,
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	err := r.api.Do(ctx, `mutation($name: String!) { deleteBucket(name: $name) }`,
-		map[string]any{"name": state.Name.ValueString()}, nil)
+	err := r.api.DeleteBucket(ctx, state.Name.ValueString())
 	if err != nil && !platform.IsNotFound(err) {
 		apiError(&resp.Diagnostics, "delete the bucket (it must be empty)", err)
 	}
@@ -187,22 +171,14 @@ func (r *bucketKeyResource) Create(ctx context.Context, req resource.CreateReque
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		Created struct {
-			Name            string `json:"name"`
-			AccessKeyID     string `json:"accessKeyId"`
-			SecretAccessKey string `json:"secretAccessKey"`
-		} `json:"createObjectStorageKey"`
-	}
-	err := r.api.Do(ctx, `mutation($name: String!) { createObjectStorageKey(name: $name) { name accessKeyId secretAccessKey } }`,
-		map[string]any{"name": plan.Name.ValueString()}, &out)
+	created, err := r.api.CreateStorageKey(ctx, plan.Name.ValueString())
 	if err != nil {
 		apiError(&resp.Diagnostics, "create the access key", err)
 		return
 	}
-	plan.ID = types.StringValue(out.Created.Name)
-	plan.AccessKeyID = types.StringValue(out.Created.AccessKeyID)
-	plan.SecretAccessKey = types.StringValue(out.Created.SecretAccessKey)
+	plan.ID = types.StringValue(created.Name)
+	plan.AccessKeyID = types.StringValue(created.AccessKeyID)
+	plan.SecretAccessKey = types.StringValue(created.SecretAccessKey)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -212,17 +188,12 @@ func (r *bucketKeyResource) Read(ctx context.Context, req resource.ReadRequest, 
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var out struct {
-		Keys []struct {
-			Name        string `json:"name"`
-			AccessKeyID string `json:"accessKeyId"`
-		} `json:"objectStorageKeys"`
-	}
-	if err := r.api.Do(ctx, `query { objectStorageKeys { name accessKeyId } }`, nil, &out); err != nil {
+	keys, err := r.api.ListStorageKeys(ctx)
+	if err != nil {
 		apiError(&resp.Diagnostics, "list access keys", err)
 		return
 	}
-	for _, k := range out.Keys {
+	for _, k := range keys {
 		if k.Name == state.Name.ValueString() {
 			state.AccessKeyID = types.StringValue(k.AccessKeyID)
 			resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
@@ -244,8 +215,7 @@ func (r *bucketKeyResource) Delete(ctx context.Context, req resource.DeleteReque
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	err := r.api.Do(ctx, `mutation($name: String!) { deleteObjectStorageKey(name: $name) }`,
-		map[string]any{"name": state.Name.ValueString()}, nil)
+	err := r.api.DeleteStorageKey(ctx, state.Name.ValueString())
 	if err != nil && !platform.IsNotFound(err) {
 		apiError(&resp.Diagnostics, "delete the access key", err)
 	}
