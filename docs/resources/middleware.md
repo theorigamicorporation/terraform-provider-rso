@@ -113,6 +113,8 @@ Required:
 
 Import is supported using the following syntax:
 
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
 ```shell
 # Import a middleware by its name. The password of a basic_auth middleware
 # is never returned, so such a middleware is replaced on the next apply.

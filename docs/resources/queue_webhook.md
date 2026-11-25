@@ -66,6 +66,8 @@ resource "rso_queue_webhook" "uploads" {
 
 Import is supported using the following syntax:
 
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
 ```shell
 # Import a webhook by its name. The signing secret and headers are not read back.
 terraform import rso_queue_webhook.orders orders-hook

@@ -49,6 +49,8 @@ resource "rso_dns_record" "www" {
 
 Import is supported using the following syntax:
 
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
 ```shell
 # Import a record by its id.
 terraform import rso_dns_record.shop 00000000-0000-4000-9000-000000000001

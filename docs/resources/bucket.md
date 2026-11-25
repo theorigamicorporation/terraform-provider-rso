@@ -65,6 +65,8 @@ output "secret_access_key" {
 
 Import is supported using the following syntax:
 
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
 ```shell
 # Import an existing bucket by its short name.
 terraform import rso_bucket.assets assets

@@ -60,6 +60,8 @@ resource "rso_bucket_notification" "all" {
 
 Import is supported using the following syntax:
 
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
 ```shell
 # Import a notification as <bucket>/<id>.
 terraform import rso_bucket_notification.uploads media/7c1f0a9e

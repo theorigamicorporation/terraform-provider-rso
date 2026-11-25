@@ -52,6 +52,8 @@ resource "rso_topic_subscription" "audit" {
 
 Import is supported using the following syntax:
 
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
 ```shell
 # Import a subscription by its id.
 terraform import rso_topic_subscription.orders 53f9970cf097
