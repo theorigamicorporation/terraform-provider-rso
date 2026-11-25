@@ -84,6 +84,15 @@ func NewOn(addr string) (*Server, error) {
 	return s, nil
 }
 
+// apiErrorMessage is the message the platform sends with every refused call.
+const apiErrorMessage = "API Error occured" //nolint:misspell // the platform's own spelling
+
+// number reads a JSON number as an id; anything else is id 0, which no object has.
+func number(v any) int64 {
+	f, _ := v.(float64)
+	return int64(f)
+}
+
 func gqlError(w http.ResponseWriter, code, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"errors": []map[string]any{{"message": msg, "extensions": map[string]any{"code": code}}}, "data": nil,
@@ -94,7 +103,7 @@ func data(w http.ResponseWriter, v any) { _ = json.NewEncoder(w).Encode(map[stri
 
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") == "" || r.Header.Get("X-Tenant") == "" {
-		gqlError(w, "AUTHENTICATION_ERROR", "API Error occured")
+		gqlError(w, "AUTHENTICATION_ERROR", apiErrorMessage)
 		return
 	}
 	var req struct {
@@ -165,7 +174,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	case has("createExternalService"):
 		name := str(input, "name")
 		if _, ok := s.ExternalServices[name]; ok {
-			gqlError(w, "409", "API Error occured")
+			gqlError(w, "409", apiErrorMessage)
 			return
 		}
 		s.ExternalServices[name] = input
@@ -177,7 +186,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		if in, ok := s.ExternalServices[str(v, "id")]; ok {
 			data(w, map[string]any{"externalService": in})
 		} else {
-			gqlError(w, "404", "API Error occured")
+			gqlError(w, "404", apiErrorMessage)
 		}
 	case has("createIngressRoute"):
 		name := str(input, "name")
@@ -187,7 +196,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			for _, svc := range services {
 				id, _ := svc.(map[string]any)["externalServiceId"].(string)
 				if _, ok := s.ExternalServices[id]; !ok {
-					gqlError(w, "404", "API Error occured")
+					gqlError(w, "404", apiErrorMessage)
 					return
 				}
 			}
@@ -201,7 +210,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		if in, ok := s.IngressRoutes[str(v, "id")]; ok {
 			data(w, map[string]any{"ingressRoute": in})
 		} else {
-			gqlError(w, "404", "API Error occured")
+			gqlError(w, "404", apiErrorMessage)
 		}
 
 	// ---- secrets
@@ -400,18 +409,18 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	case has("resizeInstanceDisk"):
 		data(w, map[string]any{"resizeInstanceDisk": true})
 	case has("resizeInstance"):
-		id := int64(input["vmid"].(float64))
+		id := number(input["vmid"])
 		if vm, ok := s.VMs[id]; ok {
 			vm["cores"], vm["memory"] = input["cpus"], input["memory"]
 		}
 		data(w, map[string]any{"resizeInstance": true})
 	case has("stopInstance"):
-		if vm, ok := s.VMs[int64(v["id"].(float64))]; ok {
+		if vm, ok := s.VMs[number(v["id"])]; ok {
 			vm["status"] = "stopped"
 		}
 		data(w, map[string]any{"stopInstance": true})
 	case has("deleteInstance"):
-		delete(s.VMs, int64(v["id"].(float64)))
+		delete(s.VMs, number(v["id"]))
 		data(w, map[string]any{"deleteInstance": true})
 	case has("instanceTemplates"):
 		data(w, map[string]any{"instanceTemplates": map[string]any{"items": []map[string]any{
@@ -544,7 +553,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	case has("createMiddleware"):
 		name := str(input, "name")
 		if _, ok := s.Middlewares[name]; ok {
-			gqlError(w, "409", "API Error occured")
+			gqlError(w, "409", apiErrorMessage)
 			return
 		}
 		stored := map[string]any{}
@@ -562,7 +571,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		if in, ok := s.Middlewares[str(v, "id")]; ok {
 			data(w, map[string]any{"middleware": in})
 		} else {
-			gqlError(w, "404", "API Error occured")
+			gqlError(w, "404", apiErrorMessage)
 		}
 
 	// ---- volumes

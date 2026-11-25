@@ -20,7 +20,7 @@ func TestAccQueues(t *testing.T) {
 	changed := strings.Replace(example(t, "queues"), `schedule     = "0 * * * *"`, `schedule     = "*/30 * * * *"`, 1)
 	// Import is verified without the outputs: a sensitive output has no value
 	// the import check can read.
-	plain := example(t, "queues")[:strings.Index(example(t, "queues"), "\noutput ")]
+	plain, _, _ := strings.Cut(example(t, "queues"), "\noutput ")
 	changed = strings.Replace(changed, `url    = "https://hooks.example.com/rso"`, `url    = "https://hooks.example.com/v2"`+"\n  enabled = false", 1)
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
