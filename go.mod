@@ -6,7 +6,7 @@ require (
 	github.com/hashicorp/terraform-plugin-framework v1.19.0
 	github.com/hashicorp/terraform-plugin-go v0.31.0
 	github.com/hashicorp/terraform-plugin-testing v1.16.0
-	github.com/theorigamicorporation/rsodev-go v0.3.2-0.20261128101902-922efc27cf88
+	github.com/theorigamicorporation/rsodev-go v0.4.0
 )
 
 require (
