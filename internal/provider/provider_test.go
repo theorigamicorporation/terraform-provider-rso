@@ -6,6 +6,7 @@ package provider_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
@@ -31,6 +32,15 @@ func example(t *testing.T, name string) string {
 		t.Fatal(err)
 	}
 	return string(body)
+}
+
+var outputBlock = regexp.MustCompile(`(?ms)^output "[^"]+" \{.*?^\}\n`)
+
+// withoutOutputs drops the outputs of a configuration, for the steps before
+// an import: an import starts from an empty state, where an output of a
+// resource that is not imported has no value to show.
+func withoutOutputs(config string) string {
+	return outputBlock.ReplaceAllString(config, "")
 }
 
 // newAccAPI starts one fake API per test and points the provider at it.

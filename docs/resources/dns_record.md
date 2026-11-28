@@ -3,12 +3,12 @@
 page_title: "rso_dns_record Resource - rso"
 subcategory: ""
 description: |-
-  A DNS record in one of the tenant's zones (see the rso_dns_zones data source). A name belongs to the tenant that first creates a record under it. The content can be changed in place.
+  A DNS record in one of the tenant's zones: a zone of its own (rso_dns_zone) or one the platform offers (see the rso_dns_zones data source). In a zone the platform offers, a name belongs to the tenant that first creates a record under it, and the zone itself, wildcards and names starting with an underscore are not available. In a zone of your own all of those are yours. The content can be changed in place.
 ---
 
 # rso_dns_record (Resource)
 
-A DNS record in one of the tenant's zones (see the `rso_dns_zones` data source). A name belongs to the tenant that first creates a record under it. The content can be changed in place.
+A DNS record in one of the tenant's zones: a zone of its own (`rso_dns_zone`) or one the platform offers (see the `rso_dns_zones` data source). In a zone the platform offers, a name belongs to the tenant that first creates a record under it, and the zone itself, wildcards and names starting with an underscore are not available. In a zone of your own all of those are yours. The content can be changed in place.
 
 ## Example Usage
 
@@ -36,14 +36,15 @@ resource "rso_dns_record" "www" {
 
 ### Required
 
-- `content` (String) Value of the record: an address for `A` and `AAAA`, a host name for `CNAME`, text for `TXT`. Private and internal targets are refused.
-- `name` (String) Full name of the record inside the zone, e.g. `shop.example.com`. The zone itself and wildcards are not accepted. Changing it creates a new record.
-- `type` (String) `A`, `AAAA`, `CNAME` or `TXT`. Changing it creates a new record.
+- `content` (String) Value of the record: an address for `A` and `AAAA`, a host name for `CNAME`, text for `TXT`, a priority and a mail host for `MX` (`10 mail.example.com`). Private and internal targets are refused.
+- `name` (String) Full name of the record inside the zone, in lower case, e.g. `shop.example.com`. In a zone of your own the zone's name itself is the record at its top. Changing it creates a new record.
+- `type` (String) `A`, `AAAA`, `CNAME`, `TXT` or, in a zone of your own, `MX`. Changing it creates a new record.
 - `zone` (String) Name of the zone, e.g. `example.com`. Changing it creates a new record.
 
 ### Read-Only
 
 - `id` (String) The ID of this resource.
+- `ttl` (Number) Seconds a resolver may keep the answer; null where the platform's default applies.
 
 ## Import
 

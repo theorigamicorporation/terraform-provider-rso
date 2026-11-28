@@ -167,6 +167,10 @@ func (p *rsoProvider) Resources(_ context.Context) []func() resource.Resource {
 		NewResourceLabelsResource,
 		NewIAMRoleResource,
 		NewDNSRecordResource,
+		NewDomainResource,
+		NewDomainVerificationResource,
+		NewDNSZoneResource,
+		NewExposedHostResource,
 		NewMiddlewareResource,
 		NewVolumeResource,
 	}

@@ -148,6 +148,10 @@ Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a re
 | `rso_ingress_route` | public HTTP(S) route to an external service, with a certificate |
 | `rso_middleware` | password, redirect or path rewrite in front of an ingress route |
 | `rso_dns_record` | DNS record in a zone of the tenant |
+| `rso_domain` | domain of your own, with the TXT record that proves it |
+| `rso_domain_verification` | waits until the platform has seen that TXT record |
+| `rso_dns_zone` | DNS zone for a verified domain, on the platform's name servers |
+| `rso_exposed_host` | public host name routed to an address in the tenant's network, with a certificate |
 
 | Access | |
 | --- | --- |
@@ -172,6 +176,14 @@ Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a re
   `QUOTA_EXCEEDED` message; `data.rso_quota` shows the headroom first.
 - **Queues over HTTP.** Receiving over the HTTP API acknowledges a message when it is handed
   out. Use `rso_queue_webhook` or AMQP when a message must survive a crashed consumer.
+- **Domains of your own** take two resources: `rso_domain` names a TXT record, and
+  `rso_domain_verification` waits until the platform has seen it. Create the record in the same
+  configuration, with the provider of the DNS service the domain uses, name it in the
+  verification's `depends_on`, and one apply does it all. See [`examples/domain`](examples/domain)
+  and [`examples/dns-zone`](examples/dns-zone).
+- **Features that are switched off.** Domains, DNS zones and published hosts are not enabled on
+  every platform. Where one is off, plan or apply fails with "Feature not enabled on this
+  platform" and changes nothing.
 - **Bucket notifications** announce changes from a few seconds after they are created; objects
   that already exist are not announced.
 
