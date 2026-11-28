@@ -29,12 +29,14 @@ func TestAccDNSZone(t *testing.T) {
 					resource.TestCheckResourceAttr("rso_dns_record.top", "name", "example.org"),
 					resource.TestCheckResourceAttr("rso_dns_record.mail", "content", "10 mail.example.org"),
 					resource.TestCheckNoResourceAttr("rso_dns_record.mail", "ttl"),
+					resource.TestCheckResourceAttr("rso_dns_record.www", "ttl", "300"),
 				),
 			},
 			// The import steps start from an empty state, where the output has nothing to show.
 			{Config: withoutOutputs(example(t, "dns-zone"))},
 			{ResourceName: "rso_dns_zone.own", ImportState: true, ImportStateVerify: true},
 			{ResourceName: "rso_dns_record.mail", ImportState: true, ImportStateVerify: true},
+			{ResourceName: "rso_dns_record.www", ImportState: true, ImportStateVerify: true},
 			{
 				// The delegation was seen: the status follows, nothing is planned.
 				PreConfig: func() { api.Zones["example.org"]["status"] = "ACTIVE" },

@@ -14,3 +14,13 @@ resource "rso_dns_record" "www" {
   type    = "CNAME"
   content = "shop.example.com"
 }
+
+# In a zone of your own (rso_dns_zone) a record can carry a TTL, in seconds.
+# The zones the platform offers use its default and refuse one.
+resource "rso_dns_record" "api" {
+  zone    = "example.org"
+  name    = "api.example.org"
+  type    = "A"
+  content = "203.0.113.20"
+  ttl     = 300
+}

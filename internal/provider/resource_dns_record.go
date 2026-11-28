@@ -5,6 +5,7 @@ package provider
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -42,7 +43,7 @@ func (r *dnsRecordResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "A DNS record in one of the tenant's zones: a zone of its own (`rso_dns_zone`) or one the platform offers (see the `rso_dns_zones` data source). " +
 			"In a zone the platform offers, a name belongs to the tenant that first creates a record under it, and the zone itself, wildcards and names starting with an underscore are not available. " +
-			"In a zone of your own all of those are yours. The content can be changed in place.",
+			"In a zone of your own all of those are yours, and a record can carry a `ttl`. The content can be changed in place.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"zone": schema.StringAttribute{
@@ -62,10 +63,36 @@ func (r *dnsRecordResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				MarkdownDescription: "Value of the record: an address for `A` and `AAAA`, a host name for `CNAME`, text for `TXT`, a priority and a mail host for `MX` (`10 mail.example.com`). Private and internal targets are refused.",
 			},
 			"ttl": schema.Int64Attribute{
-				Computed: true, PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
-				MarkdownDescription: "Seconds a resolver may keep the answer; null where the platform's default applies.",
+				Optional: true, Computed: true,
+				// The order matters: an unset ttl first takes the value in the
+				// state (null included), and only a value that then differs
+				// from the state replaces the record.
+				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown(), int64planmodifier.RequiresReplace()},
+				MarkdownDescription: "Seconds a resolver may keep the answer, from 60 to 86400, for a record in a zone of your own. " +
+					"Left out, the platform's default applies and the attribute is null; in a zone the platform offers that is the only choice, and a `ttl` there is refused. " +
+					"The records of one name and type share one TTL: a record added to such a set takes the set's, and shows it here. " +
+					"The TTL of a record cannot be changed in place, so changing it creates a new record. " +
+					"Removing `ttl` from the configuration keeps the TTL the record has; replace the record to go back to the default.",
 			},
 		},
+	}
+}
+
+// The range of a TTL the platform accepts, in seconds.
+const (
+	minTTL = 60
+	maxTTL = 86400
+)
+
+func (r *dnsRecordResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var cfg dnsRecordModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &cfg)...)
+	if resp.Diagnostics.HasError() || cfg.TTL.IsNull() || cfg.TTL.IsUnknown() {
+		return
+	}
+	if ttl := cfg.TTL.ValueInt64(); ttl < minTTL || ttl > maxTTL {
+		resp.Diagnostics.AddAttributeError(path.Root("ttl"), "Invalid value",
+			fmt.Sprintf("ttl is a number of seconds from %d to %d, got %d. Leave it out for the platform's default.", minTTL, maxTTL, ttl))
 	}
 }
 
@@ -95,7 +122,12 @@ func (r *dnsRecordResource) Create(ctx context.Context, req resource.CreateReque
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	created, err := r.api.CreateDNSRecord(ctx, plan.Zone.ValueString(), plan.Name.ValueString(), plan.Type.ValueString(), plan.Content.ValueString())
+	// An unset ttl is unknown in the plan and zero here: the SDK then leaves
+	// it out and the platform's default applies.
+	created, err := r.api.CreateDNSRecordWith(ctx, platform.CreateDNSRecordInput{
+		Zone: plan.Zone.ValueString(), Name: plan.Name.ValueString(), Type: plan.Type.ValueString(), Content: plan.Content.ValueString(),
+		TTL: int(plan.TTL.ValueInt64()),
+	})
 	if err != nil {
 		apiError(&resp.Diagnostics, "create the DNS record", err)
 		return

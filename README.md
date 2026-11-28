@@ -181,6 +181,10 @@ Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a re
   configuration, with the provider of the DNS service the domain uses, name it in the
   verification's `depends_on`, and one apply does it all. See [`examples/domain`](examples/domain)
   and [`examples/dns-zone`](examples/dns-zone).
+- **TTL of DNS records.** `rso_dns_record.ttl` is for zones of your own (`rso_dns_zone`); a zone
+  the platform offers refuses one. Left out, the platform's default applies and the attribute is
+  null. The platform cannot change the TTL of a record, so a new value replaces the record, and the
+  records of one name and type share one TTL.
 - **Features that are switched off.** Domains, DNS zones and published hosts are not enabled on
   every platform. Where one is off, plan or apply fails with "Feature not enabled on this
   platform" and changes nothing.
