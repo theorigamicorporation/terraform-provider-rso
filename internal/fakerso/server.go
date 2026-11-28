@@ -105,7 +105,7 @@ func gqlError(w http.ResponseWriter, code, msg string) {
 // message, and the reason with the field it is about.
 func fieldError(w http.ResponseWriter, field, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"errors": []map[string]any{{"message": "API Error occured", "extensions": map[string]any{
+		"errors": []map[string]any{{"message": apiErrorMessage, "extensions": map[string]any{
 			"code": "VALIDATION_ERROR", "fields": []map[string]any{{"field": field, "code": "INVALID", "message": msg, "details": map[string]any{}}},
 		}}}, "data": nil,
 	})
