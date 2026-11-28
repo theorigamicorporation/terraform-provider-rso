@@ -30,7 +30,10 @@ First release.
 - `rso_exposed_host`: a public host name routed to an address in the
   tenant's network, with a certificate and an optional sign-in.
 - `rso_dns_record`: `MX` records and the zone's own name in a zone of your
-  own, and the read-only `ttl`.
+  own, and `ttl`: 60 to 86400 seconds in a zone of your own, null where the
+  platform's default applies. Changing it creates a new record.
+- A refused input is reported with the field and the reason the platform
+  gave, not only its general message.
 - A feature that is switched off on the platform (`NOT_CONFIGURED`) is
   reported as "Feature not enabled on this platform".
 - Access: `rso_service_account`, `rso_iam_role`, `rso_resource_labels`.

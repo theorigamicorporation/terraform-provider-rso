@@ -41,11 +41,14 @@ resource "rso_dns_record" "top" {
   content = "203.0.113.10"
 }
 
+# A record in a zone of your own can say how long resolvers may keep it, in
+# seconds (60 to 86400). Changing the ttl creates a new record.
 resource "rso_dns_record" "www" {
   zone    = rso_dns_zone.own.domain
   name    = "www.${rso_dns_zone.own.domain}"
   type    = "CNAME"
   content = rso_dns_zone.own.domain
+  ttl     = 300
 }
 
 resource "rso_dns_record" "mail" {

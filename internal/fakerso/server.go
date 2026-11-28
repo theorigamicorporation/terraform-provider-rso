@@ -101,6 +101,16 @@ func gqlError(w http.ResponseWriter, code, msg string) {
 	})
 }
 
+// fieldError answers the way the platform refuses an input: a general
+// message, and the reason with the field it is about.
+func fieldError(w http.ResponseWriter, field, msg string) {
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"errors": []map[string]any{{"message": "API Error occured", "extensions": map[string]any{
+			"code": "VALIDATION_ERROR", "fields": []map[string]any{{"field": field, "code": "INVALID", "message": msg, "details": map[string]any{}}},
+		}}}, "data": nil,
+	})
+}
+
 func data(w http.ResponseWriter, v any) { _ = json.NewEncoder(w).Encode(map[string]any{"data": v}) }
 
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
@@ -521,6 +531,17 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		if !under(name, zone) || (!owned && (name == zone || strings.ContainsAny(name, "*_") || input["type"] == "MX")) {
 			gqlError(w, "BAD_USER_INPUT", "The name must be inside the zone")
 			return
+		}
+		// A time to live is for a zone of the tenant's own, 60 to 86400 seconds.
+		if ttl, set := input["ttl"].(float64); set {
+			if !owned {
+				fieldError(w, "ttl", "The time to live can only be set in a zone of your own")
+				return
+			}
+			if ttl != float64(int(ttl)) || ttl < 60 || ttl > 86400 {
+				fieldError(w, "ttl", "The time to live is a whole number of seconds from 60 to 86400")
+				return
+			}
 		}
 		for _, rec := range s.DNSRecords {
 			if rec["name"] == name && rec["type"] == input["type"] {
