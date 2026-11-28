@@ -12,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -27,6 +28,7 @@ type dnsRecordModel struct {
 	Name    types.String `tfsdk:"name"`
 	Type    types.String `tfsdk:"type"`
 	Content types.String `tfsdk:"content"`
+	TTL     types.Int64  `tfsdk:"ttl"`
 }
 
 func NewDNSRecordResource() resource.Resource { return &dnsRecordResource{} }
@@ -38,8 +40,9 @@ func (r *dnsRecordResource) Metadata(_ context.Context, req resource.MetadataReq
 func (r *dnsRecordResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "A DNS record in one of the tenant's zones (see the `rso_dns_zones` data source). " +
-			"A name belongs to the tenant that first creates a record under it. The content can be changed in place.",
+		MarkdownDescription: "A DNS record in one of the tenant's zones: a zone of its own (`rso_dns_zone`) or one the platform offers (see the `rso_dns_zones` data source). " +
+			"In a zone the platform offers, a name belongs to the tenant that first creates a record under it, and the zone itself, wildcards and names starting with an underscore are not available. " +
+			"In a zone of your own all of those are yours. The content can be changed in place.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"zone": schema.StringAttribute{
@@ -48,15 +51,19 @@ func (r *dnsRecordResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			},
 			"name": schema.StringAttribute{
 				Required: true, PlanModifiers: replace,
-				MarkdownDescription: "Full name of the record inside the zone, e.g. `shop.example.com`. The zone itself and wildcards are not accepted. Changing it creates a new record.",
+				MarkdownDescription: "Full name of the record inside the zone, in lower case, e.g. `shop.example.com`. In a zone of your own the zone's name itself is the record at its top. Changing it creates a new record.",
 			},
 			"type": schema.StringAttribute{
 				Required: true, PlanModifiers: replace,
-				MarkdownDescription: "`A`, `AAAA`, `CNAME` or `TXT`. Changing it creates a new record.",
+				MarkdownDescription: "`A`, `AAAA`, `CNAME`, `TXT` or, in a zone of your own, `MX`. Changing it creates a new record.",
 			},
 			"content": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Value of the record: an address for `A` and `AAAA`, a host name for `CNAME`, text for `TXT`. Private and internal targets are refused.",
+				MarkdownDescription: "Value of the record: an address for `A` and `AAAA`, a host name for `CNAME`, text for `TXT`, a priority and a mail host for `MX` (`10 mail.example.com`). Private and internal targets are refused.",
+			},
+			"ttl": schema.Int64Attribute{
+				Computed: true, PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
+				MarkdownDescription: "Seconds a resolver may keep the answer; null where the platform's default applies.",
 			},
 		},
 	}
@@ -72,6 +79,14 @@ func (m *dnsRecordModel) set(a *platform.DNSRecord) {
 	m.Name = types.StringValue(a.Name)
 	m.Type = types.StringValue(a.Type)
 	m.Content = types.StringValue(a.Content)
+	m.TTL = ttlValue(a.TTL)
+}
+
+func ttlValue(ttl *int) types.Int64 {
+	if ttl == nil {
+		return types.Int64Null()
+	}
+	return types.Int64Value(int64(*ttl))
 }
 
 func (r *dnsRecordResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -86,6 +101,7 @@ func (r *dnsRecordResource) Create(ctx context.Context, req resource.CreateReque
 		return
 	}
 	plan.ID = types.StringValue(created.ID)
+	plan.TTL = ttlValue(created.TTL)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -115,11 +131,16 @@ func (r *dnsRecordResource) Update(ctx context.Context, req resource.UpdateReque
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if _, err := r.api.UpdateDNSRecord(ctx, state.ID.ValueString(), plan.Content.ValueString()); err != nil {
+	updated, err := r.api.UpdateDNSRecord(ctx, state.ID.ValueString(), plan.Content.ValueString())
+	if err != nil {
 		apiError(&resp.Diagnostics, "update the DNS record", err)
 		return
 	}
 	plan.ID = state.ID
+	if updated.ID != "" {
+		plan.ID = types.StringValue(updated.ID)
+	}
+	plan.TTL = ttlValue(updated.TTL)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -156,7 +177,7 @@ func (d *dnsZonesDataSource) Metadata(_ context.Context, req datasource.Metadata
 
 func (d *dnsZonesDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = dschema.Schema{
-		MarkdownDescription: "The DNS zones the tenant can manage records in with `rso_dns_record`.",
+		MarkdownDescription: "The DNS zones the tenant can manage records in with `rso_dns_record`: the zones the platform offers and the tenant's own (`rso_dns_zone`).",
 		Attributes: map[string]dschema.Attribute{
 			"available": dschema.BoolAttribute{Computed: true, MarkdownDescription: "Whether DNS management is offered to the tenant."},
 			"zones":     dschema.ListAttribute{Computed: true, ElementType: types.StringType, MarkdownDescription: "Zone names; empty when DNS management is not offered."},

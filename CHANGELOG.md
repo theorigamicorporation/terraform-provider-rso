@@ -21,6 +21,18 @@ First release.
   `rso_queue_webhook`, `rso_scheduled_message`, `rso_queue_credential`.
 - Networking: `rso_external_service`, `rso_ingress_route`, `rso_middleware`,
   `rso_dns_record` and the `rso_dns_zones` data source.
+- Domains of your own: `rso_domain` registers a domain and names the TXT
+  record that proves it, `rso_domain_verification` waits until the platform
+  has seen the record, so that one apply can register, publish the record
+  and verify.
+- `rso_dns_zone`: a DNS zone for a verified domain on the platform's name
+  servers, with the name servers to set at the registrar and its status.
+- `rso_exposed_host`: a public host name routed to an address in the
+  tenant's network, with a certificate and an optional sign-in.
+- `rso_dns_record`: `MX` records and the zone's own name in a zone of your
+  own, and the read-only `ttl`.
+- A feature that is switched off on the platform (`NOT_CONFIGURED`) is
+  reported as "Feature not enabled on this platform".
 - Access: `rso_service_account`, `rso_iam_role`, `rso_resource_labels`.
 - Data sources: `rso_instance_templates`, `rso_quota`, `rso_cost_estimate`,
   `rso_queues`, `rso_ssh_key`.

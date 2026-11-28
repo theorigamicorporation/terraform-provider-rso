@@ -49,6 +49,7 @@ type Server struct {
 	// Requests records operation names for assertions.
 	Requests []string
 	messaging
+	naming
 }
 
 func newServer() *Server {
@@ -61,6 +62,7 @@ func newServer() *Server {
 		DNSRecords: map[string]map[string]any{}, Middlewares: map[string]map[string]any{}, Volumes: map[string]map[string]any{},
 	}
 	s.messaging = newMessaging()
+	s.naming = newNaming()
 	return s
 }
 
@@ -133,6 +135,9 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.handleMessaging(w, has, v, input) {
+		return
+	}
+	if s.handleNaming(w, has, v, input, tenant) {
 		return
 	}
 	switch {
@@ -495,14 +500,25 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	case has("dnsAvailable"):
 		data(w, map[string]any{"dnsAvailable": true})
 	case has("dnsZones"):
-		data(w, map[string]any{"dnsZones": []map[string]any{{"name": fakeZone}}})
+		zones := []map[string]any{offeredZone()}
+		for _, name := range sortedKeys(s.Zones) {
+			zones = append(zones, s.Zones[name])
+		}
+		data(w, map[string]any{"dnsZones": zones})
 	case has("createDnsRecord"):
 		zone, name := str(input, "zone"), strings.ToLower(str(input, "name"))
-		if zone != fakeZone {
+		own, owned := s.Zones[zone]
+		if zone != fakeZone && !owned {
 			gqlError(w, "NOT_FOUND", "Zone not found")
 			return
 		}
-		if !strings.HasSuffix(name, "."+zone) || strings.Contains(name, "*") {
+		if owned && own["status"] == "LOST" {
+			gqlError(w, "CONFLICT", "The zone is no longer delegated to the platform")
+			return
+		}
+		// A zone of the tenant's own is all its: the zone itself, wildcards,
+		// names with an underscore and MX records. An offered zone is shared.
+		if !under(name, zone) || (!owned && (name == zone || strings.ContainsAny(name, "*_") || input["type"] == "MX")) {
 			gqlError(w, "BAD_USER_INPUT", "The name must be inside the zone")
 			return
 		}
@@ -515,7 +531,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.nextRecord++
 		id := fmt.Sprintf("00000000-0000-4000-9000-%012d", s.nextRecord)
 		s.DNSRecords[id] = map[string]any{
-			"id": id, "zone": zone, "name": name, "type": input["type"], "content": input["content"],
+			"id": id, "zone": zone, "name": name, "type": input["type"], "content": input["content"], "ttl": input["ttl"],
 			"createdAt": "2026-01-01T00:00:00Z", "createdBy": "test", "updatedAt": "2026-01-01T00:00:00Z",
 		}
 		data(w, map[string]any{"createDnsRecord": s.DNSRecords[id]})

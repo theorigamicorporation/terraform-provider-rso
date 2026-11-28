@@ -1,0 +1,13 @@
+// Copyright (c) The Origami Corporation
+// SPDX-License-Identifier: MIT
+
+package provider
+
+import "time"
+
+// The fake API answers at once: the tests do not wait between two looks the
+// way the provider does against the platform.
+func init() {
+	domainPollInterval = 20 * time.Millisecond
+	exposurePollInterval = 20 * time.Millisecond
+}

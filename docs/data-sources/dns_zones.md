@@ -3,12 +3,12 @@
 page_title: "rso_dns_zones Data Source - rso"
 subcategory: ""
 description: |-
-  The DNS zones the tenant can manage records in with rso_dns_record.
+  The DNS zones the tenant can manage records in with rso_dns_record: the zones the platform offers and the tenant's own (rso_dns_zone).
 ---
 
 # rso_dns_zones (Data Source)
 
-The DNS zones the tenant can manage records in with `rso_dns_record`.
+The DNS zones the tenant can manage records in with `rso_dns_record`: the zones the platform offers and the tenant's own (`rso_dns_zone`).
 
 ## Example Usage
 
