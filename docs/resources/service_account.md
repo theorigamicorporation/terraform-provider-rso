@@ -3,12 +3,12 @@
 page_title: "rso_service_account Resource - rso"
 subcategory: ""
 description: |-
-  A machine identity for CI, Terraform or docker login. The token is returned once, at creation, and stored in state.
+  A machine identity for CI and Terraform. The token is returned once, at creation, and stored in state.
 ---
 
 # rso_service_account (Resource)
 
-A machine identity for CI, Terraform or `docker login`. The token is returned once, at creation, and stored in state.
+A machine identity for CI and Terraform. The token is returned once, at creation, and stored in state.
 
 ## Example Usage
 

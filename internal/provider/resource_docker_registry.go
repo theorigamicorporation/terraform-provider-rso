@@ -33,7 +33,7 @@ func (r *dockerRegistryResource) Metadata(_ context.Context, req resource.Metada
 
 func (r *dockerRegistryResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "A private container registry for the tenant. Push with `docker login <domain>` using a service account.",
+		MarkdownDescription: "A private container registry for the tenant. `docker login <domain>` takes a short-lived user name and password that the API issues (`issueDockerRegistryCredentials`), not a service account's token. Apps and scheduled jobs pull with the secret `regcred-<name>` the platform keeps in the tenant.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"name": schema.StringAttribute{
