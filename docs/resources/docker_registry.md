@@ -3,18 +3,20 @@
 page_title: "rso_docker_registry Resource - rso"
 subcategory: ""
 description: |-
-  A private container registry for the tenant. Push with docker login <domain> using a service account.
+  A private container registry for the tenant. docker login <domain> takes a short-lived user name and password that the API issues (issueDockerRegistryCredentials), not a service account's token. Apps and scheduled jobs pull with the secret regcred-<name> the platform keeps in the tenant.
 ---
 
 # rso_docker_registry (Resource)
 
-A private container registry for the tenant. Push with `docker login <domain>` using a service account.
+A private container registry for the tenant. `docker login <domain>` takes a short-lived user name and password that the API issues (`issueDockerRegistryCredentials`), not a service account's token. Apps and scheduled jobs pull with the secret `regcred-<name>` the platform keeps in the tenant.
 
 ## Example Usage
 
 ```terraform
-# A private container registry. Push with:
-#   docker login <domain> -u <service account> -p <token>
+# A private container registry. To push, ask the API for a short-lived user
+# name and password (issueDockerRegistryCredentials, or
+# `rso registry credentials <name> --push`) and give them to
+#   docker login <domain> -u <username> --password-stdin
 resource "rso_docker_registry" "images" {
   name = "tf-example-images"
 }

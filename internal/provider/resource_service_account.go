@@ -35,7 +35,7 @@ func (r *serviceAccountResource) Metadata(_ context.Context, req resource.Metada
 func (r *serviceAccountResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "A machine identity for CI, Terraform or `docker login`. The token is returned once, at creation, and stored in state.",
+		MarkdownDescription: "A machine identity for CI and Terraform. The token is returned once, at creation, and stored in state.",
 		Attributes: map[string]schema.Attribute{
 			"id":   schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"name": schema.StringAttribute{Required: true, PlanModifiers: replace, MarkdownDescription: "Account name (2-50 characters). Changing it creates a new account."},
