@@ -30,8 +30,17 @@ func main() {
   export RSO_ACCESS_TOKEN=fake
   export RSO_TENANT=acme
 
+To try rso_tenant, sign in as a service account instead of RSO_ACCESS_TOKEN
+(any name and secret): a token works in the organisations that existed when
+it was issued, and only a sign-in can be repeated.
+
+  unset RSO_ACCESS_TOKEN RSO_TENANT
+  export RSO_TOKEN_URL=%s
+  export RSO_SERVICE_ACCOUNT_NAME=fake
+  export RSO_SERVICE_ACCOUNT_SECRET=fake
+
 Nothing is kept: every object is gone when this stops. Press Ctrl+C to stop.
-`, srv.URL, srv.URL)
+`, srv.URL, srv.URL, srv.TokenURL())
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)

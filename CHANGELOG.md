@@ -37,6 +37,16 @@ First release.
 - A feature that is switched off on the platform (`NOT_CONFIGURED`) is
   reported as "Feature not enabled on this platform".
 - Access: `rso_service_account`, `rso_iam_role`, `rso_resource_labels`.
+- `rso_tenant`: an organisation. It is created, waited for until its setup is
+  done (`timeout`, default `10m`) and imported by its id. Destroy is refused
+  while the organisation holds anything, with the list of what is in the
+  way; the platform never deletes resources for you, and deleting
+  organisations is off on a platform unless its operator enables it.
+- The provider's `tenant` is optional. Without one the provider manages
+  organisations only, and every other resource and data source fails with
+  "Missing tenant". `tenant` may be the `id` of an `rso_tenant` of the same
+  configuration, in a provider alias: resources under the alias are planned
+  before the organisation exists and created after it.
 - Data sources: `rso_instance_templates`, `rso_quota`, `rso_cost_estimate`,
   `rso_queues`, `rso_ssh_key`.
 - Import for every resource whose state can be read back from the platform.

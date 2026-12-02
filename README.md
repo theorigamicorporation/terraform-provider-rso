@@ -110,6 +110,9 @@ configuration needs, and export:
 | `RSO_SERVICE_ACCOUNT_NAME` | service account name |
 | `RSO_SERVICE_ACCOUNT_SECRET` | the token shown when the account was created or rotated |
 
+`RSO_TENANT` can be left out by a configuration that only manages organisations (`rso_tenant`);
+everything else needs it.
+
 Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a ready
 `RSO_ACCESS_TOKEN` instead of a service account. Each has a provider argument of the same name.
 
@@ -155,6 +158,7 @@ Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a re
 
 | Access | |
 | --- | --- |
+| `rso_tenant` | an organisation; the one resource that needs no tenant in the provider |
 | `rso_service_account` | machine identity for CI |
 | `rso_iam_role` | custom role: a named bundle of permissions |
 | `rso_resource_labels` | labels on an object, which access can be scoped to |
@@ -188,6 +192,15 @@ Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a re
 - **Features that are switched off.** Domains, DNS zones and published hosts are not enabled on
   every platform. Where one is off, plan or apply fails with "Feature not enabled on this
   platform" and changes nothing.
+- **Organisations.** `rso_tenant` creates an organisation and waits until it is set up. Resources
+  inside it take a provider alias whose `tenant` is the organisation's `id`; one apply creates
+  both. Sign in with a service account for this: a ready access token was issued before the
+  organisation existed and cannot act in it. Nothing can be read under the alias before the
+  organisation exists (a data source there fails the first plan), a new name or region is a new
+  organisation, and destroy is refused while the organisation holds anything; the platform never
+  deletes resources for you. Deleting organisations is off on a platform unless its operator
+  enables it. See [`examples/tenant`](examples/tenant) and the
+  [provider documentation](docs/index.md#tenants).
 - **Bucket notifications** announce changes from a few seconds after they are created; objects
   that already exist are not announced.
 

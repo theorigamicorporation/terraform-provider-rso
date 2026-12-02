@@ -9,7 +9,6 @@ import (
 	"os"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
-	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/provider/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -46,11 +45,15 @@ func (p *rsoProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *
 		MarkdownDescription: "Manage resources in the [RSO cloud](https://console.cloud.rso.dev): virtual machines, " +
 			"serverless apps, managed PostgreSQL, object storage, container registries and service accounts.\n\n" +
 			"Authenticate with a **service account** created in the console (Service accounts). " +
-			"Every argument can also come from the environment variable named in its description.",
+			"Every argument can also come from the environment variable named in its description.\n\n" +
+			"Everything except `rso_tenant` belongs to a tenant (an organisation) and needs `tenant`. " +
+			"Without one the provider can only manage organisations.",
 		Attributes: map[string]schema.Attribute{
 			"tenant": schema.StringAttribute{
-				Optional:            true,
-				MarkdownDescription: "Tenant (organisation) id the resources belong to. `RSO_TENANT`.",
+				Optional: true,
+				MarkdownDescription: "Tenant (organisation) id the resources belong to. `RSO_TENANT`. " +
+					"Optional: without it the provider manages organisations (`rso_tenant`) only, and every other resource and data source fails with \"Missing tenant\". " +
+					"It may be the `id` of an `rso_tenant` of the same configuration, in a provider alias; see the provider's documentation for what that implies.",
 			},
 			"service_account_name": schema.StringAttribute{
 				Optional:            true,
@@ -102,23 +105,22 @@ func (p *rsoProvider) Configure(ctx context.Context, req provider.ConfigureReque
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	tenant := pick(cfg.Tenant, "RSO_TENANT", "")
+	// A tenant that is not known yet comes from an organisation this run has
+	// still to create: the environment does not stand in for it.
+	tenantUnknown := cfg.Tenant.IsUnknown()
+	tenant := ""
+	if !tenantUnknown {
+		tenant = pick(cfg.Tenant, "RSO_TENANT", "")
+	}
 	token := pick(cfg.AccessToken, "RSO_ACCESS_TOKEN", "")
 	account := pick(cfg.ServiceAccountName, "RSO_SERVICE_ACCOUNT_NAME", "")
 	secret := pick(cfg.ServiceAccountSecret, "RSO_SERVICE_ACCOUNT_SECRET", "")
-	if tenant == "" {
-		resp.Diagnostics.AddAttributeError(path.Root("tenant"), "Missing tenant",
-			"Set the provider's tenant argument or the RSO_TENANT environment variable.")
-	}
 	if token == "" && (account == "" || secret == "") {
 		resp.Diagnostics.AddError("Missing credentials",
 			"Set service_account_name and service_account_secret (RSO_SERVICE_ACCOUNT_NAME / RSO_SERVICE_ACCOUNT_SECRET), or access_token (RSO_ACCESS_TOKEN).")
-	}
-	if resp.Diagnostics.HasError() {
 		return
 	}
 	opts := []platform.Option{
-		platform.WithTenant(tenant),
 		platform.WithEndpoint(pick(cfg.Endpoint, "RSO_API_URL", platform.DefaultEndpoint)),
 		platform.WithTokenURL(pick(cfg.TokenURL, "RSO_TOKEN_URL", platform.DefaultTokenURL)),
 		platform.WithClientID(pick(cfg.ClientID, "RSO_CLIENT_ID", platform.DefaultClientID)),
@@ -133,13 +135,13 @@ func (p *rsoProvider) Configure(ctx context.Context, req provider.ConfigureReque
 	if account != "" && secret != "" {
 		opts = append(opts, platform.WithServiceAccount(account, secret))
 	}
-	api, err := platform.New(opts...)
+	data, err := newProviderData(opts, tenant, tenantUnknown)
 	if err != nil {
 		resp.Diagnostics.AddError("Invalid provider configuration", err.Error())
 		return
 	}
-	resp.ResourceData = api
-	resp.DataSourceData = api
+	resp.ResourceData = data
+	resp.DataSourceData = data
 }
 
 func (p *rsoProvider) Resources(_ context.Context) []func() resource.Resource {
@@ -173,6 +175,7 @@ func (p *rsoProvider) Resources(_ context.Context) []func() resource.Resource {
 		NewExposedHostResource,
 		NewMiddlewareResource,
 		NewVolumeResource,
+		NewTenantResource,
 	}
 }
 
