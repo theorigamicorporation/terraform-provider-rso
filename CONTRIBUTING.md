@@ -46,6 +46,10 @@ Commit the regenerated `docs/` with your change; CI fails when they drift.
   resource is expected to cover create, update in place, replacement, import
   and destroy. When you add a resource, teach the fake the operations it
   uses and the checks the platform would make.
+- The tests of a provider alias (`TestAccTenantProviderAlias*`) build the
+  provider and run the CLI in `TF_ACC_TERRAFORM_PATH` on it, as a user does:
+  the in-process provider of the other tests is one server for every
+  configuration of the provider.
 - Run the acceptance tests with both CLIs before you open a PR
   (`just testacc`).
 

@@ -48,8 +48,11 @@ type Server struct {
 	nextRecord  int
 	// Requests records operation names for assertions.
 	Requests []string
+	// requestTenants is the tenant each of Requests was asked for.
+	requestTenants []string
 	messaging
 	naming
+	tenants
 }
 
 func newServer() *Server {
@@ -63,6 +66,7 @@ func newServer() *Server {
 	}
 	s.messaging = newMessaging()
 	s.naming = newNaming()
+	s.tenants = newTenants()
 	return s
 }
 
@@ -114,7 +118,12 @@ func fieldError(w http.ResponseWriter, field, msg string) {
 func data(w http.ResponseWriter, v any) { _ = json.NewEncoder(w).Encode(map[string]any{"data": v}) }
 
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Authorization") == "" || r.Header.Get("X-Tenant") == "" {
+	if r.URL.Path == tokenPath {
+		s.issueToken(w, r)
+		return
+	}
+	token, tenant := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), r.Header.Get("X-Tenant")
+	if token == "" {
 		gqlError(w, "AUTHENTICATION_ERROR", apiErrorMessage)
 		return
 	}
@@ -134,11 +143,25 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	has := func(op string) bool {
 		if strings.Contains(req.Query, op+"(") || strings.Contains(req.Query, "{ "+op+" ") {
 			s.Requests = append(s.Requests, op)
+			s.requestTenants = append(s.requestTenants, tenant)
 			return true
 		}
 		return false
 	}
-	tenant := r.Header.Get("X-Tenant")
+
+	// Organisations are made and asked about without a tenant.
+	if s.handleTenants(w, has, v, input, token, tenant) {
+		return
+	}
+	if tenant == "" {
+		gqlError(w, "AUTHENTICATION_ERROR", apiErrorMessage)
+		return
+	}
+	// A token acts in the organisations that existed when it was issued.
+	if _, made := s.Organisations[tenant]; made && !s.selectable(token, tenant) {
+		gqlError(w, "AUTHENTICATION_ERROR", apiErrorMessage)
+		return
+	}
 
 	if has("regionClusterId") {
 		data(w, map[string]any{"regionClusterId": "cluster-1"})
