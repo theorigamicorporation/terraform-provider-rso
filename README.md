@@ -163,6 +163,10 @@ Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a re
 | `rso_iam_role` | custom role: a named bundle of permissions |
 | `rso_resource_labels` | labels on an object, which access can be scoped to |
 
+| AI | |
+| --- | --- |
+| `rso_ai_api_key` | static key for the inference API, optionally limited to some models and with an expiry |
+
 | Data source | |
 | --- | --- |
 | `rso_instance_templates` | OS templates to clone from |
@@ -171,10 +175,11 @@ Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a re
 | `rso_queues` | endpoints for publishing and consuming |
 | `rso_ssh_key` | an SSH key by name |
 | `rso_dns_zones` | DNS zones the tenant can manage records in |
+| `rso_ai_models` | models for inference, with the ones the platform provides marked |
 
 ## Things worth knowing
 
-- **Secrets live in the state.** Service account tokens, bucket keys, queue credentials and the
+- **Secrets live in the state.** Service account tokens, bucket keys, queue credentials, inference API keys and the
   content of `rso_secret` are shown once by the platform and kept in the state. Protect it.
 - **Quotas.** A request that exceeds a tenant quota fails at apply with the platform's
   `QUOTA_EXCEEDED` message; `data.rso_quota` shows the headroom first.

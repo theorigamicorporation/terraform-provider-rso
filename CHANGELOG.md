@@ -47,6 +47,12 @@ First release.
   "Missing tenant". `tenant` may be the `id` of an `rso_tenant` of the same
   configuration, in a provider alias: resources under the alias are planned
   before the organisation exists and created after it.
+- `rso_ai_api_key`: a static key for the inference API, optionally limited
+  to some models and with an expiry. The secret is known at creation only;
+  every change replaces the key, destroy revokes it, and a key revoked
+  elsewhere is created again.
+- `rso_ai_models` data source: the models for inference, with the ones the
+  platform provides (`managed`), their description, size and capabilities.
 - Data sources: `rso_instance_templates`, `rso_quota`, `rso_cost_estimate`,
   `rso_queues`, `rso_ssh_key`.
 - Import for every resource whose state can be read back from the platform.

@@ -253,3 +253,82 @@ func (d *queuesDataSource) Read(ctx context.Context, _ datasource.ReadRequest, r
 		Vhost:        stringOrNull(info.Vhost),
 	})...)
 }
+
+// ---- rso_ai_models ------------------------------------------------------------
+
+type aiModelsDataSource struct{ api *platform.Client }
+
+type aiModelsModel struct {
+	Models []aiModelModel `tfsdk:"models"`
+}
+
+type aiModelModel struct {
+	Name          types.String `tfsdk:"name"`
+	Managed       types.Bool   `tfsdk:"managed"`
+	Loaded        types.Bool   `tfsdk:"loaded"`
+	Status        types.String `tfsdk:"status"`
+	Description   types.String `tfsdk:"description"`
+	ParameterSize types.String `tfsdk:"parameter_size"`
+	Quantization  types.String `tfsdk:"quantization"`
+	Size          types.Int64  `tfsdk:"size"`
+	Capabilities  types.List   `tfsdk:"capabilities"`
+}
+
+func NewAIModelsDataSource() datasource.DataSource { return &aiModelsDataSource{} }
+
+func (d *aiModelsDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_ai_models"
+}
+
+func (d *aiModelsDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
+	resp.Schema = schema.Schema{
+		MarkdownDescription: "The models the tenant can run inference on: the ones the platform provides and the ones added to it.",
+		Attributes: map[string]schema.Attribute{
+			"models": schema.ListNestedAttribute{
+				Computed: true, MarkdownDescription: "Every model.",
+				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+					"name": schema.StringAttribute{Computed: true, MarkdownDescription: "Model name, as a request and the `models` of an `rso_ai_api_key` name it."},
+					"managed": schema.BoolAttribute{Computed: true,
+						MarkdownDescription: "Whether the platform provides and keeps the model: it is always available and cannot be added or removed by a tenant."},
+					"loaded": schema.BoolAttribute{Computed: true,
+						MarkdownDescription: "Whether the model answers at once. A request for a model that is not loaded waits for it."},
+					"status":         schema.StringAttribute{Computed: true, MarkdownDescription: "`READY`, or `PULLING` while the model is being added."},
+					"description":    schema.StringAttribute{Computed: true, MarkdownDescription: "What the model is, where the platform says."},
+					"parameter_size": schema.StringAttribute{Computed: true, MarkdownDescription: "Number of parameters, such as `8.2B`, where known."},
+					"quantization":   schema.StringAttribute{Computed: true, MarkdownDescription: "Quantization level, such as `Q4_K_M`, where known."},
+					"size":           schema.Int64Attribute{Computed: true, MarkdownDescription: "Size in bytes; `0` where the platform does not publish it."},
+					"capabilities": schema.ListAttribute{Computed: true, ElementType: types.StringType,
+						MarkdownDescription: "What the model can do, such as `completion`, `tools` or `vision`."},
+				}},
+			},
+		},
+	}
+}
+
+func (d *aiModelsDataSource) Configure(_ context.Context, req datasource.ConfigureRequest, resp *datasource.ConfigureResponse) {
+	d.api = apiClient(req.ProviderData, &resp.Diagnostics)
+}
+
+func (d *aiModelsDataSource) Read(ctx context.Context, _ datasource.ReadRequest, resp *datasource.ReadResponse) {
+	models, err := d.api.ListAIModels(ctx)
+	if err != nil {
+		apiError(&resp.Diagnostics, "list the AI models", err)
+		return
+	}
+	out := aiModelsModel{Models: make([]aiModelModel, 0, len(models))}
+	for _, m := range models {
+		capabilities, diags := types.ListValueFrom(ctx, types.StringType, append([]string{}, m.Capabilities...))
+		resp.Diagnostics.Append(diags...)
+		item := aiModelModel{
+			Name: types.StringValue(m.Name), Managed: types.BoolValue(m.Managed), Loaded: types.BoolValue(m.Loaded),
+			Status: types.StringValue(m.Status), Description: stringOrNull(m.Description),
+			ParameterSize: types.StringNull(), Quantization: types.StringNull(),
+			Size: types.Int64Value(int64(m.Size)), Capabilities: capabilities,
+		}
+		if m.Details != nil {
+			item.ParameterSize, item.Quantization = stringOrNull(m.Details.ParameterSize), stringOrNull(m.Details.QuantizationLevel)
+		}
+		out.Models = append(out.Models, item)
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &out)...)
+}
