@@ -53,6 +53,7 @@ type Server struct {
 	messaging
 	naming
 	tenants
+	ai
 }
 
 func newServer() *Server {
@@ -67,6 +68,7 @@ func newServer() *Server {
 	s.messaging = newMessaging()
 	s.naming = newNaming()
 	s.tenants = newTenants()
+	s.ai = newAI()
 	return s
 }
 
@@ -171,6 +173,9 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.handleNaming(w, has, v, input, tenant) {
+		return
+	}
+	if s.handleAI(w, has, v, input) {
 		return
 	}
 	switch {
