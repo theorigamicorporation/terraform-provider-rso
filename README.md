@@ -1,5 +1,13 @@
 <div align="center">
 
+<a href="https://rso.dev">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/rso-dev-lockup-on-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/rso-dev-lockup-on-light.svg">
+    <img src="assets/rso-dev-lockup-on-light.svg" alt="RSO - Real Simple Operations" width="280">
+  </picture>
+</a>
+
 # RSO Cloud provider for Terraform and OpenTofu
 
 **Manage RSO Cloud resources as code: instances, apps, scheduled jobs, PostgreSQL, object storage, queues and access.**
@@ -7,6 +15,8 @@
 <p>
 <a href="https://github.com/theorigamicorporation/terraform-provider-rso/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/theorigamicorporation/terraform-provider-rso/ci.yml?style=flat-square&branch=main&label=CI"></a>
 <a href="https://github.com/theorigamicorporation/terraform-provider-rso/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/theorigamicorporation/terraform-provider-rso?style=flat-square&sort=semver"></a>
+<a href="https://registry.terraform.io/providers/theorigamicorporation/rso/latest"><img alt="Terraform Registry" src="https://img.shields.io/badge/Terraform-Registry-7B42BC?style=flat-square&logo=terraform&logoColor=white"></a>
+<a href="https://search.opentofu.org/provider/theorigamicorporation/rso/latest"><img alt="OpenTofu Registry" src="https://img.shields.io/badge/OpenTofu-Registry-FFDA18?style=flat-square&logo=opentofu&logoColor=black"></a>
 <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/theorigamicorporation/terraform-provider-rso?style=flat-square"></a>
 <a href="go.mod"><img alt="Go version" src="https://img.shields.io/github/go-mod/go-version/theorigamicorporation/terraform-provider-rso?style=flat-square&logo=go&logoColor=white"></a>
 <a href=".golangci.yml"><img alt="golangci-lint" src="https://img.shields.io/badge/linted%20with-golangci--lint-00ADD8?style=flat-square&logo=go&logoColor=white"></a>
@@ -22,8 +32,12 @@
 - [Quick start](#quick-start)
 - [Authentication](#authentication)
 - [Resources and data sources](#resources-and-data-sources)
+- [Compatibility](#compatibility)
+- [Limitations](#limitations)
 - [Things worth knowing](#things-worth-knowing)
+- [FAQ](#faq)
 - [Development](#development)
+- [Support](#support)
 - [Contributing and security](#contributing-and-security)
 - [License](#license)
 
@@ -177,6 +191,32 @@ Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a re
 | `rso_dns_zones` | DNS zones the tenant can manage records in |
 | `rso_ai_models` | models for inference, with the ones the platform provides marked |
 
+## Compatibility
+
+| Tool | Versions tested in CI |
+| --- | --- |
+| Terraform | 1.13, 1.15 and the version in [`.tool-versions`](.tool-versions) |
+| OpenTofu | 1.11, 1.12 and the version in [`.tool-versions`](.tool-versions) |
+
+The provider uses plugin protocol 6, so Terraform 1.0 or OpenTofu 1.6 is the
+oldest that can load it; versions older than the ones above are not tested.
+Releases are built for Linux, Windows, macOS and FreeBSD on amd64 and arm64,
+for Linux, Windows and FreeBSD on 386, and for Linux and FreeBSD on arm.
+
+## Limitations
+
+- `rso_service_account`, `rso_bucket_key`, `rso_queue_credential`,
+  `rso_ai_api_key` and `rso_secret` cannot be imported, because the platform
+  shows their secrets only once.
+- `rso_app` reads back only the name, image and URL. Changes to its
+  environment, port, requests, limits or scale made outside Terraform do not
+  show up as drift, and an import takes those values from the configuration.
+- `rso_postgres_cluster` does not read back CPU and memory requests and
+  limits, with the same effect.
+- `rso_queue_webhook` does not read back its signing secret or headers.
+- Bucket notifications announce changes from a few seconds after they are
+  created. Objects that already exist are not announced.
+
 ## Things worth knowing
 
 - **Secrets live in the state.** Service account tokens, bucket keys, queue credentials, inference API keys and the
@@ -206,8 +246,53 @@ Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a re
   deletes resources for you. Deleting organisations is off on a platform unless its operator
   enables it. See [`examples/tenant`](examples/tenant) and the
   [provider documentation](docs/index.md#tenants).
-- **Bucket notifications** announce changes from a few seconds after they are created; objects
-  that already exist are not announced.
+
+## FAQ
+
+<details>
+<summary><b>Can I try it without an RSO account?</b></summary>
+
+Yes. `just fake-server` runs the in-memory API the acceptance tests use and
+prints the variables to point the provider at it. Run `just install`, set up
+the `dev_overrides` it prints, and run `terraform plan` or `tofu plan` in any
+directory under `examples/`.
+
+</details>
+
+<details>
+<summary><b>Can I adopt resources created in the console?</b></summary>
+
+Yes, for 26 of the 31 resources. Each docs page shows the import ID, usually
+the name. Use `terraform import`, `tofu import` or an `import` block, then run
+a plan to see what differs from your configuration.
+
+</details>
+
+<details>
+<summary><b>Where do secrets end up?</b></summary>
+
+The service account secret and the access token are only sent to the sign-in
+service and the API over HTTPS, and they are never logged, even with
+`TF_LOG=DEBUG`. Secrets the platform creates for you, such as a new service
+account's token or a bucket key, are kept in the state and marked sensitive.
+
+</details>
+
+<details>
+<summary><b>What happens if an apply fails halfway?</b></summary>
+
+Resources that were created before the failure stay in the state. Fix the
+cause and apply again; Terraform picks up where it stopped.
+
+</details>
+
+<details>
+<summary><b>Do I need to name a cluster, node or region?</b></summary>
+
+No. Resources go to the platform's default region unless you set `region`,
+and the platform picks the cluster and the node.
+
+</details>
 
 ## Development
 
@@ -231,6 +316,13 @@ under `examples/` against `internal/fakerso`; `just testacc-real` runs the same 
 the real platform and creates billable resources named `tf-example-*`. See
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Support
+
+Report bugs and ask for resources in the
+[issue tracker](https://github.com/theorigamicorporation/terraform-provider-rso/issues),
+with the provider version and a minimal configuration. For anything else,
+write to support@rso.dev.
+
 ## Contributing and security
 
 Issues and pull requests are welcome; start with [CONTRIBUTING.md](CONTRIBUTING.md). Report
@@ -239,3 +331,10 @@ security problems privately, as described in [SECURITY.md](SECURITY.md).
 ## License
 
 [MIT](LICENSE)
+
+<div align="center">
+<br>
+<a href="https://rso.dev">RSO - Real Simple Operations</a>. Complex tech. Real simple operations.
+<br>
+<sub>Part of The Origami Corporation Ltd.</sub>
+</div>

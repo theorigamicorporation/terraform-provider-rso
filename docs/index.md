@@ -155,10 +155,10 @@ Resources that can be imported show the expected ID on their page. Use
 ### Optional
 
 - `access_token` (String, Sensitive) A ready OAuth access token, instead of a service account. `RSO_ACCESS_TOKEN`.
-- `client_id` (String) OAuth2 client id. `RSO_CLIENT_ID`.
+- `client_id` (String) OAuth2 client id. Defaults to the public client service accounts sign in through. `RSO_CLIENT_ID`.
 - `endpoint` (String) GraphQL API endpoint. Defaults to `https://gateway.cloud.rso.dev/graphql`. `RSO_API_URL`.
 - `region` (String) Region of the tenant to work in. Defaults to the platform's default region. `RSO_REGION`.
 - `service_account_name` (String) Service account name. `RSO_SERVICE_ACCOUNT_NAME`.
 - `service_account_secret` (String, Sensitive) Service account token, shown once when the account is created or rotated. `RSO_SERVICE_ACCOUNT_SECRET`.
 - `tenant` (String) Tenant (organisation) id the resources belong to. `RSO_TENANT`. Optional: without it the provider manages organisations (`rso_tenant`) only, and every other resource and data source fails with "Missing tenant". It may be the `id` of an `rso_tenant` of the same configuration, in a provider alias; see the provider's documentation for what that implies.
-- `token_url` (String) OAuth2 token endpoint. `RSO_TOKEN_URL`.
+- `token_url` (String) OAuth2 token endpoint. Defaults to `https://auth.theorigamicorporation.com/application/o/token/`. `RSO_TOKEN_URL`.
