@@ -16,6 +16,8 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- The provider is proprietary instead of MIT licensed: All Rights Reserved,
+  see `LICENSE`.
 - Security reports go to security@rso.dev, other questions to
   support@rso.dev.
 

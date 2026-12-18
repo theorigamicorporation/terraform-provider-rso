@@ -1,5 +1,5 @@
 // Copyright (c) The Origami Corporation
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Proprietary
 
 package fakerso
 

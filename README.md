@@ -17,7 +17,7 @@
 <a href="https://github.com/theorigamicorporation/terraform-provider-rso/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/theorigamicorporation/terraform-provider-rso?style=flat-square&sort=semver"></a>
 <a href="https://registry.terraform.io/providers/theorigamicorporation/rso/latest"><img alt="Terraform Registry" src="https://img.shields.io/badge/Terraform-Registry-7B42BC?style=flat-square&logo=terraform&logoColor=white"></a>
 <a href="https://search.opentofu.org/provider/theorigamicorporation/rso/latest"><img alt="OpenTofu Registry" src="https://img.shields.io/badge/OpenTofu-Registry-FFDA18?style=flat-square&logo=opentofu&logoColor=black"></a>
-<a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/theorigamicorporation/terraform-provider-rso?style=flat-square"></a>
+<a href="LICENSE"><img alt="License: proprietary" src="https://img.shields.io/badge/license-proprietary-lightgrey?style=flat-square"></a>
 <a href="go.mod"><img alt="Go version" src="https://img.shields.io/github/go-mod/go-version/theorigamicorporation/terraform-provider-rso?style=flat-square&logo=go&logoColor=white"></a>
 <a href=".golangci.yml"><img alt="golangci-lint" src="https://img.shields.io/badge/linted%20with-golangci--lint-00ADD8?style=flat-square&logo=go&logoColor=white"></a>
 <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square"></a>
@@ -330,7 +330,7 @@ security problems privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
-[MIT](LICENSE)
+Proprietary. Copyright (c) 2026 The Origami Corporation. All rights reserved. See [LICENSE](LICENSE).
 
 <div align="center">
 <br>

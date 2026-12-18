@@ -1,5 +1,5 @@
 // Copyright (c) The Origami Corporation
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Proprietary
 
 // Package guard keeps names out of this repository that do not belong in
 // public code: the operator's own infrastructure and the products the
