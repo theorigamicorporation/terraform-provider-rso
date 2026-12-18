@@ -61,3 +61,24 @@ output "app_url" {
 
 - `id` (String) The ID of this resource.
 - `url` (String) Public HTTPS URL of the app.
+
+## Import
+
+Import is supported using the following syntax:
+
+In Terraform v1.5.0 and later, the [`import` block](https://developer.hashicorp.com/terraform/language/import) can be used with the `id` attribute, for example:
+
+```terraform
+import {
+  to = rso_app.hello
+  id = "tf-example-hello"
+}
+```
+
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
+```shell
+# Import an app by its name. Only the name and the image are read back; port,
+# env, requests, limits and scale come from the configuration on the next apply.
+terraform import rso_app.hello tf-example-hello
+```

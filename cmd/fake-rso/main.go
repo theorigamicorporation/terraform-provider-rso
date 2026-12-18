@@ -1,5 +1,5 @@
 // Copyright (c) The Origami Corporation
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Proprietary
 
 // Command fake-rso runs the in-memory fake RSO API so the examples can be
 // tried with terraform or tofu without an account.

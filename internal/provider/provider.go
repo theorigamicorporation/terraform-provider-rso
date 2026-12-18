@@ -1,5 +1,5 @@
 // Copyright (c) The Origami Corporation
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Proprietary
 
 // Package provider implements the RSO Terraform provider.
 package provider
@@ -79,11 +79,11 @@ func (p *rsoProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *
 			},
 			"token_url": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "OAuth2 token endpoint. `RSO_TOKEN_URL`.",
+				MarkdownDescription: "OAuth2 token endpoint. Defaults to `" + platform.DefaultTokenURL + "`. `RSO_TOKEN_URL`.",
 			},
 			"client_id": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "OAuth2 client id. `RSO_CLIENT_ID`.",
+				MarkdownDescription: "OAuth2 client id. Defaults to the public client service accounts sign in through. `RSO_CLIENT_ID`.",
 			},
 		},
 	}
