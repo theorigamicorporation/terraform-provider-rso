@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.2.1 - 2026-12-18
+
 ### Added
 
 - Every importable resource documents an `import` block next to the
