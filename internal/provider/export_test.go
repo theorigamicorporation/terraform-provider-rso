@@ -10,5 +10,7 @@ import "time"
 func init() {
 	domainPollInterval = 20 * time.Millisecond
 	exposurePollInterval = 20 * time.Millisecond
+	diskPollInterval = 20 * time.Millisecond
+	clusterPollInterval = 20 * time.Millisecond
 	tenantPollInterval = 20 * time.Millisecond
 }

@@ -177,6 +177,11 @@ func (p *rsoProvider) Resources(_ context.Context) []func() resource.Resource {
 		NewVolumeResource,
 		NewTenantResource,
 		NewAIAPIKeyResource,
+		NewKubernetesClusterResource,
+		NewInstanceFirewallResource,
+		NewInstanceBackupScheduleResource,
+		NewInstanceVolumeResource,
+		NewMetricAlertRuleResource,
 	}
 }
 
@@ -189,5 +194,6 @@ func (p *rsoProvider) DataSources(_ context.Context) []func() datasource.DataSou
 		NewQueuesDataSource,
 		NewDNSZonesDataSource,
 		NewAIModelsDataSource,
+		NewKubernetesKubeconfigDataSource,
 	}
 }
