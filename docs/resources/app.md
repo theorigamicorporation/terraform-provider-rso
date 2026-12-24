@@ -61,7 +61,7 @@ output "app_url" {
 
 - `cpu_limit` (String) CPU limit, e.g. `500m`.
 - `cpu_request` (String) CPU request, e.g. `100m`.
-- `env` (Map of String) Environment variables as a map of name to value. For a value from a secret use `secret_env`.
+- `env` (Map of String) Environment variables as a map of name to value. For a value from a secret use `secret_env`. Values are not read back. The plan warns, by name, of variables set in the console that the apply would remove.
 - `image_pull_secret` (String) Name of a registry credentials secret in the tenant, for private images.
 - `max_scale` (Number) Maximum number of instances. Unset means no explicit cap.
 - `memory_limit` (String) Memory limit, e.g. `256Mi`.

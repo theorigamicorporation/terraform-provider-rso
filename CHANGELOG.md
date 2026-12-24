@@ -30,8 +30,10 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
-- `rso_app`: removing the last variable from the configuration removes it from
-  the app. It stayed there before.
+- `rso_app`: removing the last variable, or `image_pull_secret`, from the
+  configuration removes it from the app. It stayed there before.
+- `rso_app`: the plan names the variables set outside Terraform that an apply
+  would remove. A variable that is null no longer drops all the others.
 - `rso_scheduled_job`: an empty `value` of a variable no longer reads back as
   none, which showed as a change in every plan.
 

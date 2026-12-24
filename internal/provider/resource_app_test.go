@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
@@ -105,6 +106,40 @@ func TestAccAppSecretEnv(t *testing.T) {
 			{PreConfig: console(literal("PLAIN", "1")), Config: appConfig("max_scale = 2"), ConfigPlanChecks: update, Check: has(literal("PLAIN", "1"))},
 			{Config: appConfig("max_scale = 2\nsecret_env = []")},
 			{Config: appConfig("max_scale = 2\nsecret_env = []"), ConfigPlanChecks: none},
+		},
+	})
+}
+
+func TestAccAppPullSecretRemoved(t *testing.T) {
+	api := newAccAPI(t)
+	if api == nil {
+		t.Skip("needs the fake API")
+	}
+	has := func(want ...string) resource.TestCheckFunc {
+		return func(*terraform.State) error {
+			var got []string
+			secrets, _ := fakerso.AppSpec(api.Apps["tf-example"])["imagePullSecrets"].([]any)
+			for _, secret := range secrets {
+				got = append(got, fmt.Sprint(secret.(map[string]any)["name"]))
+			}
+			if !slices.Equal(got, want) {
+				return fmt.Errorf("the app has the pull secrets %v, want %v", got, want)
+			}
+			return nil
+		}
+	}
+	console := func() {
+		api.Change(func() {
+			fakerso.AppSpec(api.Apps["tf-example"])["imagePullSecrets"] = []any{map[string]any{"name": "console"}}
+		})
+	}
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: appConfig(`image_pull_secret = "regcred"`), Check: has("regcred")},
+			{Config: appConfig(""), ConfigPlanChecks: planned("rso_app.a", plancheck.ResourceActionUpdate), Check: has()},
+			// One that was never in the configuration stays when something else changes.
+			{PreConfig: console, Config: appConfig("max_scale = 2"), Check: has("console")},
 		},
 	})
 }

@@ -205,7 +205,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		key := "createApp"
 		if strings.Contains(req.Query, "updateApp") {
 			key = "updateApp"
-			keepAppEnv(s.Apps[name], input)
+			keepUnsaid(s.Apps[name], input)
 		}
 		s.Apps[name] = input
 		data(w, map[string]any{key: app(name, tenant, input)})
@@ -687,22 +687,30 @@ func registry(name string) map[string]any {
 	return map[string]any{"name": name, "domain": name + ".reg.example.test", "status": "READY"}
 }
 
-// AppContainer is the container of an app as it was sent; empty when there is none.
-func AppContainer(input map[string]any) map[string]any {
+// AppSpec is what an app runs, as it was sent.
+func AppSpec(input map[string]any) map[string]any {
 	template, _ := input["template"].(map[string]any)
 	spec, _ := template["spec"].(map[string]any)
-	if containers, _ := spec["containers"].([]any); len(containers) > 0 {
+	return spec
+}
+
+// AppContainer is the container of an app as it was sent; empty when there is none.
+func AppContainer(input map[string]any) map[string]any {
+	if containers, _ := AppSpec(input)["containers"].([]any); len(containers) > 0 {
 		container, _ := containers[0].(map[string]any)
 		return container
 	}
 	return map[string]any{}
 }
 
-// keepAppEnv does what the gateway does with an update that names no
-// variables: the app keeps those it has. An empty list removes them.
-func keepAppEnv(before, input map[string]any) {
+// keepUnsaid does what the gateway does with a list an update does not name:
+// the app keeps what it has. An empty list removes it.
+func keepUnsaid(before, input map[string]any) {
 	if container := AppContainer(input); container["env"] == nil {
 		container["env"] = AppContainer(before)["env"]
+	}
+	if spec := AppSpec(input); spec != nil && spec["imagePullSecrets"] == nil {
+		spec["imagePullSecrets"] = AppSpec(before)["imagePullSecrets"]
 	}
 }
 

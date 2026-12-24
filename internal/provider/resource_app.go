@@ -6,8 +6,10 @@ package provider
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -73,7 +75,8 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			},
 			"env": schema.MapAttribute{
 				Optional: true, ElementType: types.StringType,
-				MarkdownDescription: "Environment variables as a map of name to value. For a value from a secret use `secret_env`.",
+				MarkdownDescription: "Environment variables as a map of name to value. For a value from a secret use `secret_env`. " +
+					"Values are not read back. The plan warns, by name, of variables set in the console that the apply would remove.",
 			},
 			"secret_env": schema.ListNestedAttribute{
 				Optional: true,
@@ -144,6 +147,71 @@ func (r *appResource) ValidateConfig(ctx context.Context, req resource.ValidateC
 	}
 }
 
+// ModifyPlan names the variables an apply would remove without the plan showing
+// it: those with a value that were set outside Terraform. They are not read
+// back, so nothing else tells of them. Only their names are used: a value may
+// be a password.
+func (r *appResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if r.api == nil || req.State.Raw.IsNull() || req.Plan.Raw.IsNull() || req.Plan.Raw.Equal(req.State.Raw) {
+		return
+	}
+	var plan, state appModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	kept, all := plan.envNames(ctx)
+	if resp.Diagnostics.HasError() || !all {
+		return // some names are not known before the apply
+	}
+	// Another name is a new app: it gets the configuration's variables only.
+	replaced := !plan.Name.Equal(state.Name)
+	if !replaced && !plan.hasEnv() && !state.hasEnv() {
+		return // the update names no variables, and the app keeps its own
+	}
+	app, err := r.api.FindApp(ctx, state.Name.ValueString())
+	if err != nil {
+		resp.Diagnostics.AddWarning("Variables not checked", fmt.Sprintf(
+			"The app %s could not be read to see whether it has variables that are not in the configuration. The apply removes such variables.", state.Name.ValueString()))
+		return
+	}
+	if app == nil || len(app.Template.Spec.Containers) == 0 {
+		return
+	}
+	// Those in the state show in the plan already.
+	shown, _ := state.envNames(ctx)
+	lost := []string{}
+	for _, e := range app.Template.Spec.Containers[0].Env {
+		if !kept[e.Name] && !shown[e.Name] && !slices.Contains(lost, e.Name) {
+			lost = append(lost, e.Name)
+		}
+	}
+	if len(lost) > 0 {
+		sort.Strings(lost)
+		resp.Diagnostics.AddAttributeWarning(path.Root("env"), "Variables will be removed", fmt.Sprintf(
+			"The app %s has variables that were set outside Terraform and are not in the configuration: %s. The apply removes them. To keep them, add them to env.",
+			state.Name.ValueString(), strings.Join(lost, ", ")))
+	}
+}
+
+// envNames are the names of the variables in the model, of both kinds. The
+// second result is false when some are not known yet.
+func (m *appModel) envNames(ctx context.Context) (map[string]bool, bool) {
+	names := map[string]bool{}
+	for name, value := range m.Env.Elements() {
+		names[name] = !value.IsNull()
+	}
+	all := !m.Env.IsUnknown() && !m.SecretEnv.IsUnknown()
+	for _, element := range m.SecretEnv.Elements() {
+		var e appSecretEnv
+		object, ok := element.(types.Object)
+		if !ok || object.As(ctx, &e, basetypes.ObjectAsOptions{}).HasError() || e.Name.IsUnknown() {
+			all = false
+			continue
+		}
+		names[e.Name.ValueString()] = true
+	}
+	return names, all
+}
+
 // secretEnv are the variables from secrets, as the platform takes them.
 func (m *appModel) secretEnv(ctx context.Context, diags *diag.Diagnostics) []platform.EnvVar {
 	var entries []appSecretEnv
@@ -164,16 +232,17 @@ func (m *appModel) hasEnv() bool { return len(m.Env.Elements())+len(m.SecretEnv.
 func (m *appModel) input(ctx context.Context, diags *diag.Diagnostics) platform.AppInput {
 	env := m.secretEnv(ctx, diags)
 	if !m.Env.IsNull() && !m.Env.IsUnknown() {
-		values := map[string]string{}
-		_ = m.Env.ElementsAs(ctx, &values, false)
+		values := map[string]*string{}
+		diags.Append(m.Env.ElementsAs(ctx, &values, false)...)
 		names := make([]string, 0, len(values))
 		for name := range values {
 			names = append(names, name)
 		}
 		sort.Strings(names)
 		for _, name := range names {
-			value := values[name]
-			env = append(env, platform.EnvVar{Name: name, Value: &value})
+			if value := values[name]; value != nil {
+				env = append(env, platform.EnvVar{Name: name, Value: value})
+			}
 		}
 	}
 	annotations := []platform.KeyValue{{Key: annMinScale, Value: strconv.FormatInt(m.MinScale.ValueInt64(), 10)}}
@@ -314,6 +383,9 @@ func (r *appResource) Update(ctx context.Context, req resource.UpdateRequest, re
 		// Nothing here is about variables. Without a list the platform keeps
 		// those it has, which may have been set in the console and were in no plan.
 		in.Template.Spec.Containers[0].Env = nil
+	}
+	if plan.ImagePullSecret.IsNull() && !state.ImagePullSecret.IsNull() {
+		in.Template.Spec.ImagePullSecrets = []platform.PullSecret{} // it goes; left out it would stay
 	}
 	updated, err := r.api.UpdateApp(ctx, in)
 	if err != nil {
