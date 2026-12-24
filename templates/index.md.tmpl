@@ -7,7 +7,7 @@ description: |-
 # RSO Cloud Provider
 
 Manage [RSO Cloud](https://console.cloud.rso.dev) resources: virtual machines,
-serverless apps, scheduled jobs, managed PostgreSQL, object storage, queues and
+serverless apps, scheduled jobs, workers, managed PostgreSQL and caches, object storage, queues and
 topics, container registries, public ingress and access management.
 
 The same provider works with Terraform and OpenTofu under the source address

@@ -141,12 +141,14 @@ Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a re
 | `rso_instance_firewall` | firewall of an instance: policies and ordered rules |
 | `rso_instance_backup_schedule` | backs an instance up on a cron schedule and keeps the newest |
 | `rso_scheduled_job` | container that runs on a cron schedule |
+| `rso_worker` | container that runs all the time and serves no requests, such as a queue consumer |
 | `rso_ssh_key` | SSH public key installed on instances; also a data source by name |
 
 | Data | |
 | --- | --- |
 | `rso_postgres_cluster` | managed PostgreSQL, primary plus replicas |
 | `rso_postgres_database` | additional database in a cluster |
+| `rso_cache` | managed Valkey cache, with or without its data kept on a disk |
 | `rso_bucket` | S3-compatible object storage bucket |
 | `rso_bucket_key` | S3 access key for the tenant's buckets |
 | `rso_bucket_notification` | message to a queue or topic when objects are created or removed |
@@ -226,6 +228,8 @@ for Linux, Windows and FreeBSD on 386, and for Linux and FreeBSD on arm.
   created. Objects that already exist are not announced.
 - The size of a Kubernetes cluster's control plane and of a pool's nodes cannot change in place.
   Another control plane is a new cluster; a pool gets a sibling with another name.
+- `rso_worker` does not wait until its replicas run, and does not restart them when a secret they
+  read changes. `rso_app` cannot refer to a secret, so it cannot be given a cache's password yet.
 - An instance's disk can only grow, and moves only to an instance on the same host.
 
 ## Things worth knowing
@@ -236,6 +240,10 @@ for Linux, Windows and FreeBSD on 386, and for Linux and FreeBSD on arm.
   the cluster with it, and so does a change that needs a new cluster (`name`, `control_plane`).
   `rso_instance_volume` deletes the disk unless `keep_on_destroy` is set. Use
   `lifecycle { prevent_destroy = true }` for what must not go.
+- **A cache is not a database.** A change of `rso_cache`'s memory or eviction policy restarts it,
+  which empties it unless it is `persistent`; the plan warns. Another name, version, persistence or
+  disk is a new cache without the data. Its password is not in the state: refer to `secret_name`
+  and `url_key`.
 - **Destroying an instance's firewall opens the instance**: `rso_instance_firewall` turns the
   firewall off and deletes its rules.
 - **Quotas.** A request that exceeds a tenant quota fails at apply with the platform's
@@ -251,8 +259,8 @@ for Linux, Windows and FreeBSD on 386, and for Linux and FreeBSD on arm.
   the platform offers refuses one. Left out, the platform's default applies and the attribute is
   null. The platform cannot change the TTL of a record, so a new value replaces the record, and the
   records of one name and type share one TTL.
-- **Features that are switched off.** Domains, DNS zones and published hosts are not enabled on
-  every platform. Where one is off, plan or apply fails with "Feature not enabled on this
+- **Features that are switched off.** Domains, DNS zones, published hosts, workers and caches
+  are not enabled on every platform. Where one is off, plan or apply fails with "Feature not enabled on this
   platform" and changes nothing.
 - **Organisations.** `rso_tenant` creates an organisation and waits until it is set up. Resources
   inside it take a provider alias whose `tenant` is the organisation's `id`; one apply creates
@@ -279,7 +287,7 @@ directory under `examples/`.
 <details>
 <summary><b>Can I adopt resources created in the console?</b></summary>
 
-Yes, for 31 of the 36 resources. Each docs page shows the import ID, usually
+Yes, for 33 of the 38 resources. Each docs page shows the import ID, usually
 the name. Use `terraform import`, `tofu import` or an `import` block, then run
 a plan to see what differs from your configuration.
 
