@@ -216,9 +216,10 @@ for Linux, Windows and FreeBSD on 386, and for Linux and FreeBSD on arm.
 - `rso_service_account`, `rso_bucket_key`, `rso_queue_credential`,
   `rso_ai_api_key` and `rso_secret` cannot be imported, because the platform
   shows their secrets only once.
-- `rso_app` reads back only the name, image and URL. Changes to its
-  environment, port, requests, limits or scale made outside Terraform do not
-  show up as drift, and an import takes those values from the configuration.
+- `rso_app` reads back only the name, image, URL and the variables from secrets
+  (`secret_env`). Changes to its other variables, port, requests, limits or scale
+  made outside Terraform do not show up as drift, and an import takes those
+  values from the configuration.
 - `rso_postgres_cluster` does not read back CPU and memory requests and
   limits, with the same effect.
 - `rso_queue_webhook` does not read back its signing secret or headers.

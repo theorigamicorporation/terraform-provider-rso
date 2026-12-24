@@ -13,7 +13,15 @@ A serverless app: one container image served over HTTPS, scaled by request load.
 ## Example Usage
 
 ```terraform
-# A serverless app from a public image, always keeping one instance warm.
+# A serverless app from a public image, always keeping one instance warm. It
+# reads one of its variables from a secret.
+resource "rso_secret" "hello" {
+  name = "tf-example-hello"
+  data = {
+    api_token = "change-me"
+  }
+}
+
 resource "rso_app" "hello" {
   name  = "tf-example-hello"
   image = "docker.io/nginxinc/nginx-unprivileged:stable"
@@ -22,6 +30,10 @@ resource "rso_app" "hello" {
   env = {
     TARGET = "Terraform"
   }
+
+  secret_env = [
+    { name = "API_TOKEN", secret_name = rso_secret.hello.name, secret_key = "api_token" },
+  ]
 
   cpu_request    = "50m"
   memory_request = "64Mi"
@@ -49,18 +61,28 @@ output "app_url" {
 
 - `cpu_limit` (String) CPU limit, e.g. `500m`.
 - `cpu_request` (String) CPU request, e.g. `100m`.
-- `env` (Map of String) Environment variables as a map of name to value.
+- `env` (Map of String) Environment variables as a map of name to value. For a value from a secret use `secret_env`.
 - `image_pull_secret` (String) Name of a registry credentials secret in the tenant, for private images.
 - `max_scale` (Number) Maximum number of instances. Unset means no explicit cap.
 - `memory_limit` (String) Memory limit, e.g. `256Mi`.
 - `memory_request` (String) Memory request, e.g. `128Mi`.
 - `min_scale` (Number) Minimum number of running instances. `0` (default) lets the app scale to zero when idle.
 - `port` (Number) Port the container listens on. Default `8080`.
+- `secret_env` (Attributes List) Environment variables whose value is a key of a secret. The app reads them when an instance starts. Unlike `env` they are read back: one that was set in the console and is not in the configuration shows in the plan, and the apply removes it. (see [below for nested schema](#nestedatt--secret_env))
 
 ### Read-Only
 
 - `id` (String) The ID of this resource.
 - `url` (String) Public HTTPS URL of the app.
+
+<a id="nestedatt--secret_env"></a>
+### Nested Schema for `secret_env`
+
+Required:
+
+- `name` (String) Variable name. It cannot be in `env` too.
+- `secret_key` (String) Key within the secret.
+- `secret_name` (String) Secret to read the value from, such as `rso_secret.example.name`.
 
 ## Import
 
