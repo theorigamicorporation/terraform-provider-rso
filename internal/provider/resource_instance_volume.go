@@ -114,6 +114,11 @@ func (r *instanceVolumeResource) ModifyPlan(ctx context.Context, req resource.Mo
 	if plan.VMID.IsUnknown() {
 		// The instance is being replaced, and its disks go with it.
 		resp.RequiresReplace = append(resp.RequiresReplace, path.Root("vmid"))
+		if !state.KeepOnDestroy.ValueBool() {
+			resp.Diagnostics.AddAttributeWarning(path.Root("vmid"), "The data on the disk will be deleted", fmt.Sprintf(
+				"The instance the disk is to belong to does not exist yet, so the plan deletes the disk %s and adds an empty one. "+
+					"To move the disk with its data, create the instance in an apply of its own first.", state.ID.ValueString()))
+		}
 		return
 	}
 	if known(plan.SizeGB) && plan.SizeGB.ValueInt64() < state.SizeGB.ValueInt64() {
