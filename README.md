@@ -136,6 +136,10 @@ Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a re
 | --- | --- |
 | `rso_instance` | virtual machine from an OS template; grow CPU, memory and root disk in place |
 | `rso_app` | serverless container app (scale to zero, HTTPS URL) |
+| `rso_kubernetes_cluster` | managed Kubernetes cluster: control plane and pools of nodes, fixed or autoscaled; its kubeconfig is a data source |
+| `rso_instance_volume` | additional disk of an instance; grows, detaches and moves with its data |
+| `rso_instance_firewall` | firewall of an instance: policies and ordered rules |
+| `rso_instance_backup_schedule` | backs an instance up on a cron schedule and keeps the newest |
 | `rso_scheduled_job` | container that runs on a cron schedule |
 | `rso_ssh_key` | SSH public key installed on instances; also a data source by name |
 
@@ -177,6 +181,10 @@ Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a re
 | `rso_iam_role` | custom role: a named bundle of permissions |
 | `rso_resource_labels` | labels on an object, which access can be scoped to |
 
+| Monitoring | |
+| --- | --- |
+| `rso_metric_alert_rule` | fires when a metric of an app, instance, database or volume stays above a threshold |
+
 | AI | |
 | --- | --- |
 | `rso_ai_api_key` | static key for the inference API, optionally limited to some models and with an expiry |
@@ -216,11 +224,20 @@ for Linux, Windows and FreeBSD on 386, and for Linux and FreeBSD on arm.
 - `rso_queue_webhook` does not read back its signing secret or headers.
 - Bucket notifications announce changes from a few seconds after they are
   created. Objects that already exist are not announced.
+- The size of a Kubernetes cluster's control plane and of a pool's nodes cannot change in place.
+  Another control plane is a new cluster; a pool gets a sibling with another name.
+- An instance's disk can only grow, and moves only to an instance on the same host.
 
 ## Things worth knowing
 
 - **Secrets live in the state.** Service account tokens, bucket keys, queue credentials, inference API keys and the
   content of `rso_secret` are shown once by the platform and kept in the state. Protect it.
+- **Destroying a cluster or a disk deletes its data.** `rso_kubernetes_cluster` takes everything on
+  the cluster with it, and so does a change that needs a new cluster (`name`, `control_plane`).
+  `rso_instance_volume` deletes the disk unless `keep_on_destroy` is set. Use
+  `lifecycle { prevent_destroy = true }` for what must not go.
+- **Destroying an instance's firewall opens the instance**: `rso_instance_firewall` turns the
+  firewall off and deletes its rules.
 - **Quotas.** A request that exceeds a tenant quota fails at apply with the platform's
   `QUOTA_EXCEEDED` message; `data.rso_quota` shows the headroom first.
 - **Queues over HTTP.** Receiving over the HTTP API acknowledges a message when it is handed
@@ -262,7 +279,7 @@ directory under `examples/`.
 <details>
 <summary><b>Can I adopt resources created in the console?</b></summary>
 
-Yes, for 26 of the 31 resources. Each docs page shows the import ID, usually
+Yes, for 31 of the 36 resources. Each docs page shows the import ID, usually
 the name. Use `terraform import`, `tofu import` or an `import` block, then run
 a plan to see what differs from your configuration.
 

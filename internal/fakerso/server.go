@@ -54,6 +54,8 @@ type Server struct {
 	naming
 	tenants
 	ai
+	instanceExtras
+	kubernetes
 }
 
 func newServer() *Server {
@@ -69,6 +71,8 @@ func newServer() *Server {
 	s.naming = newNaming()
 	s.tenants = newTenants()
 	s.ai = newAI()
+	s.instanceExtras = newInstanceExtras()
+	s.kubernetes = newKubernetes()
 	return s
 }
 
@@ -175,7 +179,8 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	if s.handleNaming(w, has, v, input, tenant) {
 		return
 	}
-	if s.handleAI(w, has, v, input) {
+	if s.handleAI(w, has, v, input) || s.handleDisks(w, has, input) || s.handleFirewall(w, has, v, input) ||
+		s.handleBackupsAndAlerts(w, has, v, input) || s.handleKubernetes(w, has, v, input) {
 		return
 	}
 	switch {
@@ -449,8 +454,6 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			"taskId": str(v, "id"), "status": "COMPLETED", "progress": 100,
 			"result": fmt.Sprintf(`{"vmid":%d}`, id),
 		}})
-	case has("resizeInstanceDisk"):
-		data(w, map[string]any{"resizeInstanceDisk": true})
 	case has("resizeInstance"):
 		id := number(input["vmid"])
 		if vm, ok := s.VMs[id]; ok {
@@ -652,7 +655,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		delete(s.Volumes, str(v, "name"))
 		data(w, map[string]any{"deleteVolume": true})
 	case has("volumes"):
-		items := []map[string]any{}
+		items := s.diskItems()
 		for _, volume := range s.Volumes {
 			items = append(items, volume)
 		}

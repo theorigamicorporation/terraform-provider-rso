@@ -6,6 +6,25 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+### Added
+
+- `rso_kubernetes_cluster`: a managed Kubernetes cluster with its control plane
+  and up to four pools of nodes, fixed or autoscaled. Version, number of nodes,
+  autoscaling and the set of pools change in place. Destroy deletes everything
+  on the cluster.
+- `rso_kubernetes_kubeconfig`: data source with a kubeconfig for a cluster, for
+  signing in with the `rso` command line tool or with a token that ends within
+  the hour.
+- `rso_instance_volume`: an additional disk of an instance. It grows, detaches
+  and moves to another instance on the same host with its data. Destroy deletes
+  the disk, or only detaches it with `keep_on_destroy`.
+- `rso_instance_firewall`: an instance's firewall policies and ordered rules.
+  Destroy turns the firewall off.
+- `rso_instance_backup_schedule`: backs an instance up on a cron schedule.
+  Destroy keeps the backups made so far.
+- `rso_metric_alert_rule`: watches a metric of an app, instance, PostgreSQL
+  cluster or volume.
+
 ## 0.2.1 - 2026-12-18
 
 ### Added
