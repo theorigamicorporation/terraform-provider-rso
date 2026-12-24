@@ -7,7 +7,7 @@ description: |-
   One instance, no backups. The cache cannot be reached while it restarts, and a cache without persistent is empty afterwards.
   What a change does:
   memory_mb and eviction_policy change in place and restart the cache. A persistent cache cannot get less memory, nor more than its disk is large enough for: the plan says so.name, major_version, persistent and disk_gb create a new cache with a new password. The data of the old one is deleted, as by destroy.
-  Password. The platform makes it and keeps it in the secret secret_name. It is neither in the state nor in an output: refer to the secret and url_key from an rso_worker or rso_scheduled_job. What uses the cache reads the password when it starts: restart it after a new password was made in the console, and after Terraform created the cache anew.
+  Password. The platform makes it and keeps it in the secret secret_name. It is neither in the state nor in an output: refer to the secret and url_key from an rso_app (in secret_env), rso_worker or rso_scheduled_job. What uses the cache reads the password when it starts: restart it after a new password was made in the console, and after Terraform created the cache anew.
 ---
 
 # rso_cache (Resource)
@@ -21,7 +21,7 @@ A managed Valkey cache, which speaks the Redis protocol, for the tenant's apps, 
 - `memory_mb` and `eviction_policy` change in place and restart the cache. A persistent cache cannot get less memory, nor more than its disk is large enough for: the plan says so.
 - `name`, `major_version`, `persistent` and `disk_gb` create a new cache with a new password. **The data of the old one is deleted**, as by destroy.
 
-**Password.** The platform makes it and keeps it in the secret `secret_name`. It is neither in the state nor in an output: refer to the secret and `url_key` from an `rso_worker` or `rso_scheduled_job`. What uses the cache reads the password when it starts: restart it after a new password was made in the console, and after Terraform created the cache anew.
+**Password.** The platform makes it and keeps it in the secret `secret_name`. It is neither in the state nor in an output: refer to the secret and `url_key` from an `rso_app` (in `secret_env`), `rso_worker` or `rso_scheduled_job`. What uses the cache reads the password when it starts: restart it after a new password was made in the console, and after Terraform created the cache anew.
 
 ## Example Usage
 

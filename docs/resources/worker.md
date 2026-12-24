@@ -5,7 +5,7 @@ subcategory: ""
 description: |-
   A container that runs all the time and serves no requests, for example one that reads messages from a queue. Use rso_app for what answers requests and rso_scheduled_job for work that ends.
   The configuration is the whole worker. An update sends all of it: what was added in the console and is not in the configuration shows in the plan as a change, and is removed or reset by the apply.
-  A change replaces the replicas. A single replica is stopped completely before its successor starts: the worker is away for up to 30 seconds, plus the start. Several are replaced in turn, and the old and the new version run side by side meanwhile. Pausing alone sends nothing but the pause.
+  A change replaces the replicas. A single replica is stopped completely before its successor starts: the worker is away for up to 30 seconds, plus the start. Several are replaced in turn, and the old and the new version run side by side meanwhile.
   Expect a message twice. No worker is strictly exclusive: even one with a single replica can run twice for a moment, when its machine is lost. Handling the same message again must do no harm.
   Terraform does not wait until the replicas run, and does not report a worker that keeps failing: the console and its logs do. A new value in a secret reaches a worker when its replicas start again; restart it in the console.
 ---
@@ -16,7 +16,7 @@ A container that runs all the time and serves no requests, for example one that 
 
 **The configuration is the whole worker.** An update sends all of it: what was added in the console and is not in the configuration shows in the plan as a change, and is removed or reset by the apply.
 
-**A change replaces the replicas.** A single replica is stopped completely before its successor starts: the worker is away for up to 30 seconds, plus the start. Several are replaced in turn, and the old and the new version run side by side meanwhile. Pausing alone sends nothing but the pause.
+**A change replaces the replicas.** A single replica is stopped completely before its successor starts: the worker is away for up to 30 seconds, plus the start. Several are replaced in turn, and the old and the new version run side by side meanwhile.
 
 **Expect a message twice.** No worker is strictly exclusive: even one with a single replica can run twice for a moment, when its machine is lost. Handling the same message again must do no harm.
 
@@ -62,7 +62,7 @@ resource "rso_worker" "mailer" {
 - `env` (Attributes List) Environment variables. Each has either a `value`, or `secret_name` and `secret_key`. (see [below for nested schema](#nestedatt--env))
 - `health_check` (Attributes) A command run inside the container again and again. The container is restarted when it keeps failing. A worker whose process ends is restarted without it; the check is for one that hangs. (see [below for nested schema](#nestedatt--health_check))
 - `image_pull_secrets` (List of String) Names of registry credentials in the tenant, for a private image.
-- `paused` (Boolean) Set to `true` to stop every replica and keep the definition. A worker created with it is started first and paused right after. Default `false`.
+- `paused` (Boolean) Set to `true` to stop every replica and keep the definition. A worker created with it runs no replica. Default `false`.
 - `replicas` (Number) How many replicas run while the worker is not paused. To run none, set `paused`. Default `1`.
 
 ### Read-Only

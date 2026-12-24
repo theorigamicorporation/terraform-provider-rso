@@ -218,9 +218,11 @@ for Linux, Windows and FreeBSD on 386, and for Linux and FreeBSD on arm.
 - `rso_service_account`, `rso_bucket_key`, `rso_queue_credential`,
   `rso_ai_api_key` and `rso_secret` cannot be imported, because the platform
   shows their secrets only once.
-- `rso_app` reads back only the name, image and URL. Changes to its
-  environment, port, requests, limits or scale made outside Terraform do not
-  show up as drift, and an import takes those values from the configuration.
+- `rso_app` reads back only the name, image, URL and the variables from secrets
+  (`secret_env`). For other variables set in the console it warns, by name, when an apply
+  would remove them. Changes to its other variables, port, requests, limits or scale
+  made outside Terraform do not show up as drift, and an import takes those
+  values from the configuration.
 - `rso_postgres_cluster` does not read back CPU and memory requests and
   limits, with the same effect.
 - `rso_queue_webhook` does not read back its signing secret or headers.
@@ -229,7 +231,7 @@ for Linux, Windows and FreeBSD on 386, and for Linux and FreeBSD on arm.
 - The size of a Kubernetes cluster's control plane and of a pool's nodes cannot change in place.
   Another control plane is a new cluster; a pool gets a sibling with another name.
 - `rso_worker` does not wait until its replicas run, and does not restart them when a secret they
-  read changes. `rso_app` cannot refer to a secret, so it cannot be given a cache's password yet.
+  read changes.
 - An instance's disk can only grow, and moves only to an instance on the same host.
 
 ## Things worth knowing
@@ -243,7 +245,7 @@ for Linux, Windows and FreeBSD on 386, and for Linux and FreeBSD on arm.
 - **A cache is not a database.** A change of `rso_cache`'s memory or eviction policy restarts it,
   which empties it unless it is `persistent`; the plan warns. Another name, version, persistence or
   disk is a new cache without the data. Its password is not in the state: refer to `secret_name`
-  and `url_key`.
+  and `url_key` from an app's `secret_env`, a worker or a scheduled job.
 - **Destroying an instance's firewall opens the instance**: `rso_instance_firewall` turns the
   firewall off and deletes its rules.
 - **Quotas.** A request that exceeds a tenant quota fails at apply with the platform's

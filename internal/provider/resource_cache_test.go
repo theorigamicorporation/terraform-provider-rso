@@ -133,7 +133,16 @@ func TestAccCacheRefused(t *testing.T) {
 					api.Caches["tf-example"] = map[string]any{"name": "tf-example", "status": "READY"}
 				})
 			}, Config: cacheConfig(256, ""), ExpectError: regexp.MustCompile("already exists")},
-			resource.TestStep{PreConfig: func() { api.Change(func() { clear(api.Caches); api.WorkloadsOff = true }) },
+			// Its secret's name is taken: that does not pass, and is not asked again.
+			resource.TestStep{PreConfig: func() {
+				api.Change(func() { clear(api.Caches); api.Secrets["tf-example-valkey"] = []string{"mine"} })
+			}, Config: cacheConfig(256, ""), ExpectError: regexp.MustCompile(`already\s+has\s+a\s+secret`)},
+			resource.TestStep{PreConfig: func() {
+				if n := api.Asked("createCache"); n != 2 {
+					t.Errorf("asked %d times for a cache, want once for each of the two names that are taken", n)
+				}
+				api.Change(func() { delete(api.Secrets, "tf-example-valkey"); api.WorkloadsOff = true })
+			},
 				Config: cacheConfig(256, ""), ExpectError: regexp.MustCompile("Feature not enabled")})
 	}
 	resource.Test(t, resource.TestCase{ProtoV6ProviderFactories: testAccProtoV6ProviderFactories, Steps: steps})

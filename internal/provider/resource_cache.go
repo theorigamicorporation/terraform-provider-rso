@@ -25,13 +25,7 @@ import (
 	"github.com/theorigamicorporation/rsodev-go/platform"
 )
 
-const (
-	defaultCacheTimeout = "10m"
-	// cacheLeftoverTime is how long a create waits for what belonged to an
-	// earlier cache of the name: its secret, address and disk go shortly
-	// after it.
-	cacheLeftoverTime = time.Minute
-)
+const defaultCacheTimeout = "10m"
 
 // cachePollInterval is how often a changing cache is looked at.
 var cachePollInterval = 3 * time.Second
@@ -80,7 +74,7 @@ func (r *cacheResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			"nor more than its disk is large enough for: the plan says so.\n" +
 			"- `name`, `major_version`, `persistent` and `disk_gb` create a new cache with a new password. **The data of the old one is deleted**, as by destroy.\n\n" +
 			"**Password.** The platform makes it and keeps it in the secret `secret_name`. It is neither in the state nor in an output: " +
-			"refer to the secret and `url_key` from an `rso_worker` or `rso_scheduled_job`. " +
+			"refer to the secret and `url_key` from an `rso_app` (in `secret_env`), `rso_worker` or `rso_scheduled_job`. " +
 			"What uses the cache reads the password when it starts: restart it after a new password was made in the console, and after Terraform created the cache anew.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{Computed: true, PlanModifiers: keep, MarkdownDescription: "Same as `name`."},
@@ -259,20 +253,13 @@ func (r *cacheResource) waitReady(ctx context.Context, name string) (*platform.C
 	return seen, err
 }
 
-// create asks for the cache, and again while the platform still removes what
-// belonged to an earlier one of the name. It answers CONFLICT to both that and
-// a name that is taken; only with the second there is a cache.
+// create asks for the cache, and again while the platform says that it still
+// removes an earlier one of the name.
 func (r *cacheResource) create(ctx context.Context, in platform.CacheInput) (*platform.Cache, error) {
-	until := time.Now().Add(cacheLeftoverTime)
 	for {
 		created, err := r.api.CreateCache(ctx, in)
-		if !platform.HasCode(err, platform.CodeConflict) || time.Now().After(until) {
+		if !platform.IsRetryable(err) || sleep(ctx, cachePollInterval) != nil {
 			return created, err
-		}
-		holder, holderErr := r.api.GetCache(ctx, in.Name)
-		going := isGone(holderErr) || (holderErr == nil && holder.Status == platform.CacheDeleting)
-		if !going || sleep(ctx, cachePollInterval) != nil {
-			return nil, err
 		}
 	}
 }

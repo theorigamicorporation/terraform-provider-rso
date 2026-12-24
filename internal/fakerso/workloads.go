@@ -21,8 +21,6 @@ type workloads struct {
 	WorkloadsOff bool
 	// CacheStatus is what a cache is after it started; READY when empty.
 	CacheStatus string
-	// PauseFails refuses to pause a worker.
-	PauseFails bool
 	// CacheLeftovers is how many creates are refused after a cache was
 	// deleted, because what belonged to it is still being removed.
 	CacheLeftovers int
@@ -99,10 +97,14 @@ func (s *Server) worker(input map[string]any) map[string]any {
 		check = map[string]any{"command": c["command"], "intervalSeconds": orElse(c, "intervalSeconds", 30.0), "timeoutSeconds": orElse(c, "timeoutSeconds", 5.0),
 			"failureThreshold": orElse(c, "failureThreshold", 3.0), "startDelaySeconds": orElse(c, "startDelaySeconds", 10.0)}
 	}
+	paused, status := orElse(input, "paused", false), "RUNNING"
+	if paused == true {
+		status = "PAUSED"
+	}
 	return map[string]any{
 		"name": input["name"], "image": input["image"], "command": orElse(input, "command", []any{}), "args": orElse(input, "args", []any{}),
 		"env": env, "imagePullSecrets": pull, "cpu": input["cpu"], "memoryMb": input["memoryMb"], "replicas": orElse(input, "replicas", 1.0),
-		"healthCheck": check, "paused": false, "status": "RUNNING", "problems": []any{}, "readyReplicas": 1, "restarts": 0, "deleting": false,
+		"healthCheck": check, "paused": paused, "status": status, "problems": []any{}, "readyReplicas": 1, "restarts": 0, "deleting": false,
 		"createdAt": "2026-01-01T00:00:00Z", "restartedAt": nil,
 	}
 }
@@ -133,15 +135,15 @@ func (s *Server) handleWorkers(w http.ResponseWriter, has func(string) bool, v, 
 	case op == "deleteWorker":
 		delete(s.Workers, name)
 		data(w, map[string]any{op: true})
-	case op == "setWorkerPaused" && s.PauseFails:
-		gqlError(w, "UPSTREAM_ERROR", "The upstream service failed")
 	default:
 		switch op {
 		case "createWorker":
 			s.Workers[name] = s.worker(input)
 		case "updateWorker":
 			next := s.worker(input)
-			next["paused"], next["status"] = held["paused"], held["status"]
+			if input["paused"] == nil {
+				next["paused"], next["status"] = held["paused"], held["status"]
+			}
 			s.Workers[name] = next
 		case "setWorkerPaused":
 			held["paused"], held["status"] = v["paused"], "RUNNING"
@@ -190,7 +192,7 @@ func (s *Server) createCache(w http.ResponseWriter, name, tenant string, input m
 	switch {
 	case s.leftovers > 0:
 		s.leftovers--
-		gqlError(w, "CONFLICT", `The organisation already has a secret or a service named "`+name+`-valkey"; choose another name for the cache`)
+		passingConflict(w, `An earlier cache named "`+name+`" is still being removed; try again in a minute, or choose another name`)
 		return
 	case s.Caches[name] != nil:
 		gqlError(w, "CONFLICT", `A cache named "`+name+`" already exists`)
@@ -228,13 +230,19 @@ func (s *Server) createCache(w http.ResponseWriter, name, tenant string, input m
 func (s *Server) handleCaches(w http.ResponseWriter, has func(string) bool, v, input map[string]any, tenant string) bool {
 	switch {
 	case has("cacheOptions"):
-		sizes := []map[string]any{}
+		sizes, versions := []map[string]any{}, []map[string]any{}
 		for _, m := range cacheSizes {
+			if s.WorkloadsOff {
+				break
+			}
 			sizes = append(sizes, map[string]any{"memoryMb": m, "vcpu": cacheVCPU(m), "usableMemoryMb": cacheUsable(m, false),
 				"usableMemoryMbPersistent": cacheUsable(m, true), "minDiskGb": cacheLeastDisk(m)})
 		}
+		if !s.WorkloadsOff {
+			versions = append(versions, map[string]any{"majorVersion": 9, "version": "9.1.5", "isDefault": true}, map[string]any{"majorVersion": 8, "version": "8.1.13", "isDefault": false})
+		}
 		data(w, map[string]any{"cacheOptions": map[string]any{"available": !s.WorkloadsOff, "sizes": sizes, "evictionPolicies": cacheEvictions,
-			"versions":              []map[string]any{{"majorVersion": 9, "version": "9.1.5", "isDefault": true}, {"majorVersion": 8, "version": "8.1.13", "isDefault": false}},
+			"versions":              versions,
 			"defaultEvictionPolicy": "ALLKEYS_LRU", "maxDiskGb": cacheMostDisk}})
 		return true
 	case has("createCache"), has("updateCache"), has("deleteCache"), has("cache"):

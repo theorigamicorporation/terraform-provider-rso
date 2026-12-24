@@ -82,18 +82,18 @@ func TestAccWorkerLife(t *testing.T) {
 			{Config: workerConfig(full), ConfigPlanChecks: update, Check: resource.ComposeTestCheckFunc(holds(1, map[string]any{"replicas": 3}),
 				resource.TestCheckResourceAttr(address, "env.0.value", ""), resource.TestCheckResourceAttr(address, "health_check.start_delay_seconds", "0"))},
 			{ResourceName: address, ImportState: true, ImportStateVerify: true},
-			// Pausing sends the pause alone, and an edit keeps it.
-			{Config: workerConfig(full + "paused = true"), ConfigPlanChecks: update, Check: holds(1, map[string]any{"paused": true, "replicas": 3})},
+			// One update says both what it is and whether it runs.
+			{Config: workerConfig(full + "paused = true"), ConfigPlanChecks: update, Check: holds(2, map[string]any{"paused": true, "replicas": 3})},
 			{Config: workerConfig("paused = true\nargs = [\"a\"]"), ConfigPlanChecks: update,
-				Check: holds(2, map[string]any{"paused": true, "replicas": 1, "args": "[a]", "command": "[]", "env": "[]", "healthCheck": nil})},
+				Check: holds(3, map[string]any{"paused": true, "replicas": 1, "args": "[a]", "command": "[]", "env": "[]", "healthCheck": nil})},
 			// Paused in the console, or started there: the plan says so.
-			{PreConfig: console("paused", false), Config: workerConfig("paused = true\nargs = [\"a\"]"), ConfigPlanChecks: update, Check: holds(2, map[string]any{"paused": true})},
-			{Config: workerConfig(""), ConfigPlanChecks: update, Check: holds(3, map[string]any{"paused": false, "args": "[]"})},
+			{PreConfig: console("paused", false), Config: workerConfig("paused = true\nargs = [\"a\"]"), ConfigPlanChecks: update, Check: holds(4, map[string]any{"paused": true})},
+			{Config: workerConfig(""), ConfigPlanChecks: update, Check: holds(5, map[string]any{"paused": false, "args": "[]"})},
 			// What was added in the console shows, and goes with the apply.
 			{PreConfig: console("healthCheck", map[string]any{"command": []any{"/other"}, "intervalSeconds": 30, "timeoutSeconds": 5, "failureThreshold": 3, "startDelaySeconds": 10}),
-				Config: workerConfig(""), ConfigPlanChecks: update, Check: holds(4, map[string]any{"healthCheck": nil})},
+				Config: workerConfig(""), ConfigPlanChecks: update, Check: holds(6, map[string]any{"healthCheck": nil})},
 			{PreConfig: console("env", []any{map[string]any{"name": "X", "value": "1", "secretName": nil, "secretKey": nil}}),
-				Config: workerConfig(""), ConfigPlanChecks: update, Check: holds(5, map[string]any{"env": "[]"})},
+				Config: workerConfig(""), ConfigPlanChecks: update, Check: holds(7, map[string]any{"env": "[]"})},
 			// What the platform counts is no drift; nor are empty lists.
 			{PreConfig: console("restarts", 7), Config: workerConfig(""), ConfigPlanChecks: none},
 			{Config: workerConfig("args = []\nenv = []\nimage_pull_secrets = []")},
@@ -103,25 +103,27 @@ func TestAccWorkerLife(t *testing.T) {
 	})
 }
 
+// One request makes a paused worker, and one changes it and lets it run.
 func TestAccWorkerCreatedPaused(t *testing.T) {
 	api := newAccAPI(t)
 	if api == nil {
 		t.Skip("needs the fake API")
 	}
+	paused := func(value string) resource.TestCheckFunc {
+		return resource.ComposeTestCheckFunc(resource.TestCheckResourceAttr("rso_worker.w", "paused", value), func(*terraform.State) error {
+			if got := fmt.Sprint(api.Workers["tf-example"]["paused"]); got != value || api.Asked("setWorkerPaused") != 0 {
+				return fmt.Errorf("paused is %s, want %s; asked %d times for the pause alone", got, value, api.Asked("setWorkerPaused"))
+			}
+			return nil
+		})
+	}
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
-			{PreConfig: func() { api.Change(func() { api.PauseFails = true }) }, Config: workerConfig("paused = true"), ExpectError: regexp.MustCompile(`(?s)was\s+created\s+and\s+is\s+running`)},
-			{PreConfig: func() { api.Change(func() { api.PauseFails = false }) }, Config: workerConfig("paused = true"),
-				ConfigPlanChecks: planned("rso_worker.w", plancheck.ResourceActionReplace), Check: resource.TestCheckResourceAttr("rso_worker.w", "paused", "true")},
-			// Resuming fails after the definition was sent: the state knows both.
-			{PreConfig: func() { api.Change(func() { api.PauseFails = true }) }, Config: workerConfig("replicas = 2"), ExpectError: regexp.MustCompile("resume the worker")},
-			{PreConfig: func() { api.Change(func() { api.PauseFails = false }) }, Config: workerConfig("replicas = 2"), Check: func(*terraform.State) error {
-				if n := api.Asked("updateWorker"); n != 1 {
-					return fmt.Errorf("the definition was sent %d times, want 1", n)
-				}
-				return nil
-			}},
+			{Config: workerConfig("paused = true"), Check: paused("true")},
+			{Config: workerConfig("paused = true\nreplicas = 3"), Check: paused("true")},
+			{Config: workerConfig("replicas = 2"), Check: paused("false")},
+			{Config: workerConfig("replicas = 2"), ConfigPlanChecks: planned("rso_worker.w", plancheck.ResourceActionNoop)},
 		},
 	})
 }

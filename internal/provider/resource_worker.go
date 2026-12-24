@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -102,7 +101,7 @@ func (r *workerResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"**The configuration is the whole worker.** An update sends all of it: what was added in the console and is not in the configuration " +
 			"shows in the plan as a change, and is removed or reset by the apply.\n\n" +
 			"**A change replaces the replicas.** A single replica is stopped completely before its successor starts: the worker is away for up to 30 seconds, plus the start. " +
-			"Several are replaced in turn, and the old and the new version run side by side meanwhile. Pausing alone sends nothing but the pause.\n\n" +
+			"Several are replaced in turn, and the old and the new version run side by side meanwhile.\n\n" +
 			"**Expect a message twice.** No worker is strictly exclusive: even one with a single replica can run twice for a moment, when its machine is lost. " +
 			"Handling the same message again must do no harm.\n\n" +
 			"Terraform does not wait until the replicas run, and does not report a worker that keeps failing: the console and its logs do. " +
@@ -146,7 +145,7 @@ func (r *workerResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				},
 			},
 			"paused": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
-				MarkdownDescription: "Set to `true` to stop every replica and keep the definition. A worker created with it is started first and paused right after. Default `false`."},
+				MarkdownDescription: "Set to `true` to stop every replica and keep the definition. A worker created with it runs no replica. Default `false`."},
 		},
 	}
 }
@@ -285,6 +284,7 @@ func (m *workerModel) input(ctx context.Context, diags *diag.Diagnostics) platfo
 	in := platform.WorkerInput{
 		Name: m.Name.ValueString(), Image: m.Image.ValueString(), Command: stringList(ctx, m.Command, diags), Args: stringList(ctx, m.Args, diags),
 		ImagePullSecrets: stringList(ctx, m.ImagePullSecrets, diags), CPU: m.CPU.ValueFloat64(), MemoryMB: int(m.MemoryMB.ValueInt64()), Replicas: intPtr(m.Replicas),
+		Paused: m.Paused.ValueBoolPointer(),
 	}
 	var env []workerEnvModel
 	if known(m.Env) {
@@ -365,17 +365,6 @@ func (r *workerResource) Create(ctx context.Context, req resource.CreateRequest,
 	}
 	warnDroppedPullSecrets(diags, in.ImagePullSecrets, created)
 	plan.ID = plan.Name
-	paused := plan.Paused
-	// It runs from here on, whatever happens to the pause.
-	plan.Paused = types.BoolValue(false)
-	if paused.ValueBool() {
-		if _, err := r.api.SetWorkerPaused(ctx, in.Name, true); err != nil {
-			diags.Append(resp.State.Set(ctx, &plan)...)
-			apiError(diags, fmt.Sprintf("pause the worker %s, which was created and is running (the next apply replaces it)", in.Name), err)
-			return
-		}
-	}
-	plan.Paused = paused
 	diags.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -398,51 +387,20 @@ func (r *workerResource) Read(ctx context.Context, req resource.ReadRequest, res
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-// Update sends the definition when it changed and the pause when that did. A
-// worker that is to be paused is paused first, and one that is to run again is
-// started last: no replica of a definition runs that nobody asked to run.
 func (r *workerResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var plan, state workerModel
+	var plan workerModel
 	diags := &resp.Diagnostics
 	diags.Append(req.Plan.Get(ctx, &plan)...)
-	diags.Append(req.State.Get(ctx, &state)...)
-	in, held := plan.input(ctx, diags), state.input(ctx, diags)
+	in := plan.input(ctx, diags)
 	if diags.HasError() {
 		return
 	}
-	name, pause := plan.Name.ValueString(), plan.Paused.ValueBool()
-	setPaused := func() bool {
-		if _, err := r.api.SetWorkerPaused(ctx, name, pause); err != nil {
-			action := "resume the worker"
-			if pause {
-				action = "pause the worker"
-			}
-			apiError(diags, action, err)
-			return false
-		}
-		state.Paused = plan.Paused
-		diags.Append(resp.State.Set(ctx, &state)...)
-		return true
-	}
-	changesPause := pause != state.Paused.ValueBool()
-	if changesPause && pause && !setPaused() {
+	updated, err := r.api.UpdateWorker(ctx, in)
+	if err != nil {
+		apiError(diags, "update the worker", err)
 		return
 	}
-	if !reflect.DeepEqual(in, held) {
-		updated, err := r.api.UpdateWorker(ctx, in)
-		if err != nil {
-			apiError(diags, "update the worker", err)
-			return
-		}
-		warnDroppedPullSecrets(diags, in.ImagePullSecrets, updated)
-		paused := state.Paused
-		state = plan
-		state.Paused = paused
-		diags.Append(resp.State.Set(ctx, &state)...)
-	}
-	if changesPause && !pause && !setPaused() {
-		return
-	}
+	warnDroppedPullSecrets(diags, in.ImagePullSecrets, updated)
 	diags.Append(resp.State.Set(ctx, &plan)...)
 }
 

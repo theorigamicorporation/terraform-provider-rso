@@ -5,10 +5,14 @@ package provider
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -16,6 +20,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 
 	"github.com/theorigamicorporation/rsodev-go/platform"
 )
@@ -28,6 +33,7 @@ type appModel struct {
 	Image           types.String `tfsdk:"image"`
 	Port            types.Int64  `tfsdk:"port"`
 	Env             types.Map    `tfsdk:"env"`
+	SecretEnv       types.List   `tfsdk:"secret_env"`
 	CPURequest      types.String `tfsdk:"cpu_request"`
 	MemoryRequest   types.String `tfsdk:"memory_request"`
 	CPULimit        types.String `tfsdk:"cpu_limit"`
@@ -36,6 +42,13 @@ type appModel struct {
 	MaxScale        types.Int64  `tfsdk:"max_scale"`
 	ImagePullSecret types.String `tfsdk:"image_pull_secret"`
 	URL             types.String `tfsdk:"url"`
+}
+
+// appSecretEnv is a variable whose value is a key of a secret.
+type appSecretEnv struct {
+	Name       types.String `tfsdk:"name"`
+	SecretName types.String `tfsdk:"secret_name"`
+	SecretKey  types.String `tfsdk:"secret_key"`
 }
 
 func NewAppResource() resource.Resource { return &appResource{} }
@@ -62,7 +75,18 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			},
 			"env": schema.MapAttribute{
 				Optional: true, ElementType: types.StringType,
-				MarkdownDescription: "Environment variables as a map of name to value.",
+				MarkdownDescription: "Environment variables as a map of name to value. For a value from a secret use `secret_env`. " +
+					"Values are not read back. The plan warns, by name, of variables set in the console that the apply would remove.",
+			},
+			"secret_env": schema.ListNestedAttribute{
+				Optional: true,
+				MarkdownDescription: "Environment variables whose value is a key of a secret. The app reads them when an instance starts. " +
+					"Unlike `env` they are read back: one that was set in the console and is not in the configuration shows in the plan, and the apply removes it.",
+				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+					"name":        schema.StringAttribute{Required: true, MarkdownDescription: "Variable name. It cannot be in `env` too."},
+					"secret_name": schema.StringAttribute{Required: true, MarkdownDescription: "Secret to read the value from, such as `rso_secret.example.name`."},
+					"secret_key":  schema.StringAttribute{Required: true, MarkdownDescription: "Key within the secret."},
+				}},
 			},
 			"cpu_request":    schema.StringAttribute{Optional: true, MarkdownDescription: "CPU request, e.g. `100m`."},
 			"memory_request": schema.StringAttribute{Optional: true, MarkdownDescription: "Memory request, e.g. `128Mi`."},
@@ -89,19 +113,136 @@ func (r *appResource) Configure(_ context.Context, req resource.ConfigureRequest
 	r.api = apiClient(req.ProviderData, &resp.Diagnostics)
 }
 
-func (m *appModel) input(ctx context.Context) platform.AppInput {
-	env := []platform.EnvVar{}
+// ValidateConfig refuses a variable that is set twice: only one of the two
+// would count.
+func (r *appResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var cfg appModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &cfg)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	seen := map[string]bool{}
+	for name := range cfg.Env.Elements() {
+		seen[name] = true
+	}
+	for i, element := range cfg.SecretEnv.Elements() {
+		object, ok := element.(types.Object)
+		if !ok || !known(object) {
+			continue
+		}
+		var e appSecretEnv
+		resp.Diagnostics.Append(object.As(ctx, &e, basetypes.ObjectAsOptions{})...)
+		at := path.Root("secret_env").AtListIndex(i)
+		if known(e.Name) {
+			if name := e.Name.ValueString(); seen[name] {
+				resp.Diagnostics.AddAttributeError(at.AtName("name"), "Variable set twice", fmt.Sprintf("%q is in env and secret_env, or in secret_env more than once.", name))
+			}
+			seen[e.Name.ValueString()] = true
+		}
+		for name, value := range map[string]types.String{"name": e.Name, "secret_name": e.SecretName, "secret_key": e.SecretKey} {
+			if known(value) && value.ValueString() == "" {
+				resp.Diagnostics.AddAttributeError(at.AtName(name), "Value missing", name+" must not be empty.")
+			}
+		}
+	}
+}
+
+// ModifyPlan names the variables an apply would remove without the plan showing
+// it: those with a value that were set outside Terraform. They are not read
+// back, so nothing else tells of them. Only their names are used: a value may
+// be a password.
+func (r *appResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if r.api == nil || req.State.Raw.IsNull() || req.Plan.Raw.IsNull() || req.Plan.Raw.Equal(req.State.Raw) {
+		return
+	}
+	var plan, state appModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	kept, all := plan.envNames(ctx)
+	if resp.Diagnostics.HasError() || !all {
+		return // some names are not known before the apply
+	}
+	// Another name is a new app: it gets the configuration's variables only.
+	replaced := !plan.Name.Equal(state.Name)
+	if !replaced && !plan.hasEnv() && !state.hasEnv() {
+		return // the update names no variables, and the app keeps its own
+	}
+	app, err := r.api.FindApp(ctx, state.Name.ValueString())
+	if err != nil {
+		resp.Diagnostics.AddWarning("Variables not checked", fmt.Sprintf(
+			"The app %s could not be read to see whether it has variables that are not in the configuration. The apply removes such variables.", state.Name.ValueString()))
+		return
+	}
+	if app == nil || len(app.Template.Spec.Containers) == 0 {
+		return
+	}
+	// Those in the state show in the plan already.
+	shown, _ := state.envNames(ctx)
+	lost := []string{}
+	for _, e := range app.Template.Spec.Containers[0].Env {
+		if !kept[e.Name] && !shown[e.Name] && !slices.Contains(lost, e.Name) {
+			lost = append(lost, e.Name)
+		}
+	}
+	if len(lost) > 0 {
+		sort.Strings(lost)
+		resp.Diagnostics.AddAttributeWarning(path.Root("env"), "Variables will be removed", fmt.Sprintf(
+			"The app %s has variables that were set outside Terraform and are not in the configuration: %s. The apply removes them. To keep them, add them to env.",
+			state.Name.ValueString(), strings.Join(lost, ", ")))
+	}
+}
+
+// envNames are the names of the variables in the model, of both kinds. The
+// second result is false when some are not known yet.
+func (m *appModel) envNames(ctx context.Context) (map[string]bool, bool) {
+	names := map[string]bool{}
+	for name, value := range m.Env.Elements() {
+		names[name] = !value.IsNull()
+	}
+	all := !m.Env.IsUnknown() && !m.SecretEnv.IsUnknown()
+	for _, element := range m.SecretEnv.Elements() {
+		var e appSecretEnv
+		object, ok := element.(types.Object)
+		if !ok || object.As(ctx, &e, basetypes.ObjectAsOptions{}).HasError() || e.Name.IsUnknown() {
+			all = false
+			continue
+		}
+		names[e.Name.ValueString()] = true
+	}
+	return names, all
+}
+
+// secretEnv are the variables from secrets, as the platform takes them.
+func (m *appModel) secretEnv(ctx context.Context, diags *diag.Diagnostics) []platform.EnvVar {
+	var entries []appSecretEnv
+	if known(m.SecretEnv) {
+		diags.Append(m.SecretEnv.ElementsAs(ctx, &entries, false)...)
+	}
+	env := make([]platform.EnvVar, 0, len(entries))
+	for _, e := range entries {
+		env = append(env, platform.EnvVar{Name: e.Name.ValueString(), ValueFrom: &platform.EnvSource{
+			SecretKeyRef: &platform.SecretKeyRef{Name: e.SecretName.ValueString(), Key: e.SecretKey.ValueString()}}})
+	}
+	return env
+}
+
+// hasEnv tells whether the model sets variables of any kind.
+func (m *appModel) hasEnv() bool { return len(m.Env.Elements())+len(m.SecretEnv.Elements()) > 0 }
+
+func (m *appModel) input(ctx context.Context, diags *diag.Diagnostics) platform.AppInput {
+	env := m.secretEnv(ctx, diags)
 	if !m.Env.IsNull() && !m.Env.IsUnknown() {
-		values := map[string]string{}
-		_ = m.Env.ElementsAs(ctx, &values, false)
+		values := map[string]*string{}
+		diags.Append(m.Env.ElementsAs(ctx, &values, false)...)
 		names := make([]string, 0, len(values))
 		for name := range values {
 			names = append(names, name)
 		}
 		sort.Strings(names)
 		for _, name := range names {
-			value := values[name]
-			env = append(env, platform.EnvVar{Name: name, Value: &value})
+			if value := values[name]; value != nil {
+				env = append(env, platform.EnvVar{Name: name, Value: value})
+			}
 		}
 	}
 	annotations := []platform.KeyValue{{Key: annMinScale, Value: strconv.FormatInt(m.MinScale.ValueInt64(), 10)}}
@@ -124,6 +265,26 @@ func (m *appModel) input(ctx context.Context) platform.AppInput {
 			Spec:     spec,
 		},
 	}
+}
+
+// readSecretEnv takes over which variables come from secrets. Literal values
+// are not read: one may be a password, and would end in the state and the plan.
+func (m *appModel) readSecretEnv(ctx context.Context, a *platform.App, diags *diag.Diagnostics) {
+	entries := []appSecretEnv{}
+	if len(a.Template.Spec.Containers) > 0 {
+		for _, e := range a.Template.Spec.Containers[0].Env {
+			if e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil {
+				ref := e.ValueFrom.SecretKeyRef
+				entries = append(entries, appSecretEnv{Name: types.StringValue(e.Name), SecretName: types.StringValue(ref.Name), SecretKey: types.StringValue(ref.Key)})
+			}
+		}
+	}
+	if len(entries) == 0 && m.SecretEnv.IsNull() {
+		return
+	}
+	list, d := types.ListValueFrom(ctx, m.SecretEnv.ElementType(ctx), entries)
+	diags.Append(d...)
+	m.SecretEnv = list
 }
 
 func (m *appModel) set(a *platform.App) {
@@ -170,7 +331,11 @@ func (r *appResource) Create(ctx context.Context, req resource.CreateRequest, re
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	created, err := r.api.CreateApp(ctx, plan.input(ctx))
+	in := plan.input(ctx, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	created, err := r.api.CreateApp(ctx, in)
 	if err != nil {
 		apiError(&resp.Diagnostics, "create the app", err)
 		return
@@ -202,16 +367,27 @@ func (r *appResource) Read(ctx context.Context, req resource.ReadRequest, resp *
 		return
 	}
 	state.set(app)
+	state.readSecretEnv(ctx, app, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
 func (r *appResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var plan appModel
+	var plan, state appModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	in := plan.input(ctx, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	updated, err := r.api.UpdateApp(ctx, plan.input(ctx))
+	if !plan.hasEnv() && !state.hasEnv() {
+		// Nothing here is about variables. Without a list the platform keeps
+		// those it has, which may have been set in the console and were in no plan.
+		in.Template.Spec.Containers[0].Env = nil
+	}
+	if plan.ImagePullSecret.IsNull() && !state.ImagePullSecret.IsNull() {
+		in.Template.Spec.ImagePullSecrets = []platform.PullSecret{} // it goes; left out it would stay
+	}
+	updated, err := r.api.UpdateApp(ctx, in)
 	if err != nil {
 		apiError(&resp.Diagnostics, "update the app", err)
 		return
