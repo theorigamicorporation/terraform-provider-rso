@@ -154,10 +154,20 @@ func jobInto(ctx context.Context, o *platform.ScheduledJob, m *scheduledJobModel
 	m.Args = listOrNull(ctx, m.Args, o.Args, diags)
 	m.ImagePullSecrets = listOrNull(ctx, m.ImagePullSecrets, o.ImagePullSecrets, diags)
 	if len(o.Env) > 0 || m.Env != nil {
+		// The platform reports a variable without a value as an empty one. It
+		// stays null where the configuration gives none.
+		without := map[string]bool{}
+		for _, e := range m.Env {
+			without[e.Name.ValueString()] = e.Value.IsNull()
+		}
 		env := make([]scheduledJobEnv, 0, len(o.Env))
 		for _, e := range o.Env {
+			value := types.StringValue(e.Value)
+			if e.SecretName != "" || (e.Value == "" && without[e.Name]) {
+				value = types.StringNull()
+			}
 			env = append(env, scheduledJobEnv{
-				Name: types.StringValue(e.Name), Value: stringOrNull(e.Value),
+				Name: types.StringValue(e.Name), Value: value,
 				SecretName: stringOrNull(e.SecretName), SecretKey: stringOrNull(e.SecretKey),
 			})
 		}

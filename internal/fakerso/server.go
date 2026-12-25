@@ -202,11 +202,12 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	// ---- apps
 	case has("createApp"), has("updateApp"):
 		name := str(input, "name")
-		s.Apps[name] = input
 		key := "createApp"
 		if strings.Contains(req.Query, "updateApp") {
 			key = "updateApp"
+			keepUnsaid(s.Apps[name], input)
 		}
+		s.Apps[name] = input
 		data(w, map[string]any{key: app(name, tenant, input)})
 	case has("deleteApp"):
 		delete(s.Apps, str(v, "name"))
@@ -686,19 +687,39 @@ func registry(name string) map[string]any {
 	return map[string]any{"name": name, "domain": name + ".reg.example.test", "status": "READY"}
 }
 
-func app(name, tenant string, input map[string]any) map[string]any {
-	image := ""
-	if t, ok := input["template"].(map[string]any); ok {
-		if sp, ok := t["spec"].(map[string]any); ok {
-			if cs, ok := sp["containers"].([]any); ok && len(cs) > 0 {
-				image, _ = cs[0].(map[string]any)["image"].(string)
-			}
-		}
+// AppSpec is what an app runs, as it was sent.
+func AppSpec(input map[string]any) map[string]any {
+	template, _ := input["template"].(map[string]any)
+	spec, _ := template["spec"].(map[string]any)
+	return spec
+}
+
+// AppContainer is the container of an app as it was sent; empty when there is none.
+func AppContainer(input map[string]any) map[string]any {
+	if containers, _ := AppSpec(input)["containers"].([]any); len(containers) > 0 {
+		container, _ := containers[0].(map[string]any)
+		return container
 	}
+	return map[string]any{}
+}
+
+// keepUnsaid does what the gateway does with a list an update does not name:
+// the app keeps what it has. An empty list removes it.
+func keepUnsaid(before, input map[string]any) {
+	if container := AppContainer(input); container["env"] == nil {
+		container["env"] = AppContainer(before)["env"]
+	}
+	if spec := AppSpec(input); spec != nil && spec["imagePullSecrets"] == nil {
+		spec["imagePullSecrets"] = AppSpec(before)["imagePullSecrets"]
+	}
+}
+
+func app(name, tenant string, input map[string]any) map[string]any {
+	container := AppContainer(input)
 	return map[string]any{
 		"name": name, "namespace": tenant,
 		"status":   map[string]any{"url": "https://" + name + "." + tenant + ".example.test", "latestReadyRevisionName": name + "-00001"},
-		"template": map[string]any{"spec": map[string]any{"containers": []map[string]any{{"image": image}}}},
+		"template": map[string]any{"spec": map[string]any{"containers": []map[string]any{{"image": strOf(container, "image"), "env": container["env"]}}}},
 	}
 }
 

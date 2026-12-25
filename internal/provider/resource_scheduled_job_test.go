@@ -62,3 +62,30 @@ func TestAccScheduledJobBadSchedule(t *testing.T) {
 		}},
 	})
 }
+
+// An empty value is a value: it must not read back as none, which would show
+// as a change in every plan. A variable without any value stays without one.
+func TestAccScheduledJobEmptyValue(t *testing.T) {
+	newAccAPI(t)
+	config := `
+resource "rso_scheduled_job" "j" {
+  name      = "tf-example-empty"
+  image     = "docker.io/library/busybox:stable"
+  cpu       = 0.1
+  memory_mb = 64
+  schedule  = "0 3 * * *"
+  env       = [{ name = "EMPTY", value = "" }, { name = "NONE" }, { name = "KEY", secret_name = "s", secret_key = "k" }]
+}
+`
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: config},
+			{RefreshState: true},
+			{Config: config, PlanOnly: true, Check: resource.ComposeTestCheckFunc(
+				resource.TestCheckResourceAttr("rso_scheduled_job.j", "env.0.value", ""),
+				resource.TestCheckNoResourceAttr("rso_scheduled_job.j", "env.1.value"),
+				resource.TestCheckNoResourceAttr("rso_scheduled_job.j", "env.2.value"))},
+		},
+	})
+}
