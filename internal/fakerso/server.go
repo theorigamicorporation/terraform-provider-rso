@@ -56,6 +56,7 @@ type Server struct {
 	ai
 	instanceExtras
 	kubernetes
+	workloads
 }
 
 func newServer() *Server {
@@ -73,6 +74,7 @@ func newServer() *Server {
 	s.ai = newAI()
 	s.instanceExtras = newInstanceExtras()
 	s.kubernetes = newKubernetes()
+	s.workloads = newWorkloads()
 	return s
 }
 
@@ -108,6 +110,14 @@ func number(v any) int64 {
 func gqlError(w http.ResponseWriter, code, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"errors": []map[string]any{{"message": msg, "extensions": map[string]any{"code": code}}}, "data": nil,
+	})
+}
+
+// passingConflict refuses with a conflict that ends by itself: the same
+// request can be sent again.
+func passingConflict(w http.ResponseWriter, msg string) {
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"errors": []map[string]any{{"message": msg, "extensions": map[string]any{"code": "CONFLICT", "retryable": true}}}, "data": nil,
 	})
 }
 
@@ -180,7 +190,8 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.handleAI(w, has, v, input) || s.handleDisks(w, has, input) || s.handleFirewall(w, has, v, input) ||
-		s.handleBackupsAndAlerts(w, has, v, input) || s.handleKubernetes(w, has, v, input) {
+		s.handleBackupsAndAlerts(w, has, v, input) || s.handleKubernetes(w, has, v, input) ||
+		s.handleWorkers(w, has, v, input) || s.handleCaches(w, has, v, input, tenant) {
 		return
 	}
 	switch {

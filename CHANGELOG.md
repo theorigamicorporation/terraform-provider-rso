@@ -6,8 +6,16 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-25
+
 ### Added
 
+- `rso_worker`: a container that runs all the time and serves no requests, with
+  replicas, a health check, variables from secrets, and `paused`. Everything but
+  the name changes in place.
+- `rso_cache`: a managed Valkey cache. Memory and eviction policy change in
+  place. The password stays in the platform's secret; the resource names the
+  secret and its keys.
 - `rso_kubernetes_cluster`: a managed Kubernetes cluster with its control plane
   and up to four pools of nodes, fixed or autoscaled. Version, number of nodes,
   autoscaling and the set of pools change in place. Destroy deletes everything

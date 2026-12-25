@@ -178,6 +178,8 @@ func (p *rsoProvider) Resources(_ context.Context) []func() resource.Resource {
 		NewTenantResource,
 		NewAIAPIKeyResource,
 		NewKubernetesClusterResource,
+		NewWorkerResource,
+		NewCacheResource,
 		NewInstanceFirewallResource,
 		NewInstanceBackupScheduleResource,
 		NewInstanceVolumeResource,

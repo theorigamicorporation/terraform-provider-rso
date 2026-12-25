@@ -12,5 +12,7 @@ func init() {
 	exposurePollInterval = 20 * time.Millisecond
 	diskPollInterval = 20 * time.Millisecond
 	clusterPollInterval = 20 * time.Millisecond
+	workerPollInterval = 20 * time.Millisecond
+	cachePollInterval = 20 * time.Millisecond
 	tenantPollInterval = 20 * time.Millisecond
 }
