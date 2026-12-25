@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-25
+
 ### Added
 
 - `rso_worker`: a container that runs all the time and serves no requests, with
