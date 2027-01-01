@@ -23,7 +23,7 @@ func TestAccBucketSettingsExample(t *testing.T) {
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{Config: config, Check: resource.ComposeAggregateTestCheckFunc(
-				resource.TestCheckResourceAttr("rso_bucket.documents", "lifecycle_rules.#", "2"),
+				resource.TestCheckResourceAttr("rso_bucket.documents", "versioning", "true"),
 				resource.TestCheckNoResourceAttr("rso_bucket.documents", "public_url"),
 				resource.TestMatchResourceAttr("rso_bucket.site", "public_url", regexp.MustCompile(`^https://`)),
 				resource.TestCheckResourceAttr("rso_bucket_key.site", "buckets.#", "1"),
@@ -90,7 +90,7 @@ func TestAccBucketSettings(t *testing.T) {
 			{Config: bucketConfig(""), ConfigPlanChecks: update, Check: has("lifecycleRules", "[]")},
 			// Object lock is for a new bucket; its days change in place.
 			{Config: bucketConfig("object_lock = { default_retention_days = 30 }"), ConfigPlanChecks: planned(address, plancheck.ResourceActionReplace), Check: has("versioning", "ENABLED")},
-			{Config: bucketConfig("object_lock = { default_retention_days = 7 }"), ConfigPlanChecks: update},
+			{Config: bucketConfig("object_lock = { default_retention_days = 7 }\nlifecycle_rules = [{ expire_old_versions_after_days = 30, abort_uploads_after_days = 7 }, { prefix = \"tmp/\", expire_after_days = 1 }]"), ConfigPlanChecks: update},
 			{ResourceName: address, ImportState: true, ImportStateVerify: true},
 			{Config: bucketConfig("object_lock = {}"), ConfigPlanChecks: update, Check: has("objectLock", "map[defaultRetentionDays:<nil>]")},
 			{Config: bucketConfig("object_lock = {}"), ConfigPlanChecks: none},

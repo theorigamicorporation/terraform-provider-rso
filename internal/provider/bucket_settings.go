@@ -92,7 +92,7 @@ func bucketSettingsAttributes() map[string]schema.Attribute {
 		"lifecycle_rules": schema.ListNestedAttribute{
 			Optional: true,
 			MarkdownDescription: "What happens by itself, about once a day, to the objects whose names start with a prefix. The list is the whole list. " +
-				"Each rule needs at least one number of days.",
+				"Each rule needs at least one number of days. Refused where the platform does not carry rules out (`lifecycleAvailable` of the bucket's settings in the API).",
 			NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
 				"prefix":                         schema.StringAttribute{Optional: true, MarkdownDescription: "Start of the names the rule is for. Left out: the whole bucket."},
 				"expire_after_days":              days("Delete objects this many days after they were written. With versioning an old version stays."),

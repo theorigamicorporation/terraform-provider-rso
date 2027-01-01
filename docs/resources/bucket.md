@@ -49,16 +49,11 @@ output "secret_access_key" {
   sensitive = true
 }
 
-# A bucket that keeps old versions for a month, and one whose objects anyone
+# A bucket that keeps old versions, and one whose objects anyone
 # can download. The key of the web site reaches only the second.
 resource "rso_bucket" "documents" {
   name       = "tf-example-documents"
   versioning = true
-
-  lifecycle_rules = [
-    { expire_old_versions_after_days = 30, abort_uploads_after_days = 7 },
-    { prefix = "tmp/", expire_after_days = 1 },
-  ]
 }
 
 resource "rso_bucket" "site" {
@@ -95,7 +90,7 @@ output "site_url" {
 ### Optional
 
 - `cors_rules` (Attributes List) Which web pages may use the bucket from a browser. A rule grants no access by itself. Without a rule the endpoint answers pages of every origin; with rules only those they name. The list is the whole list. (see [below for nested schema](#nestedatt--cors_rules))
-- `lifecycle_rules` (Attributes List) What happens by itself, about once a day, to the objects whose names start with a prefix. The list is the whole list. Each rule needs at least one number of days. (see [below for nested schema](#nestedatt--lifecycle_rules))
+- `lifecycle_rules` (Attributes List) What happens by itself, about once a day, to the objects whose names start with a prefix. The list is the whole list. Each rule needs at least one number of days. Refused where the platform does not carry rules out (`lifecycleAvailable` of the bucket's settings in the API). (see [below for nested schema](#nestedatt--lifecycle_rules))
 - `object_lock` (Attributes) Lets versions of objects be kept from being deleted for a time. Versioning is then on for good. Adding or removing the block creates a new bucket; `default_retention_days` changes in place. A bucket that holds locked versions cannot be destroyed. (see [below for nested schema](#nestedatt--object_lock))
 - `public_read` (Boolean) Whether **anyone on the internet** can download an object whose name they know, without a key, at `public_url`. Nobody can list the bucket or write that way. Changing it needs the role Admin.
 - `versioning` (Boolean) Whether an overwrite or a delete keeps the version before it. Old versions are stored and billed like any object. Switched off, no new versions are kept; those there are stay.
