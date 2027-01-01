@@ -42,6 +42,12 @@ type appModel struct {
 	MaxScale        types.Int64  `tfsdk:"max_scale"`
 	ImagePullSecret types.String `tfsdk:"image_pull_secret"`
 	URL             types.String `tfsdk:"url"`
+	InternalURL     types.String `tfsdk:"internal_url"`
+	Visibility      types.String `tfsdk:"visibility"`
+	Command         types.List   `tfsdk:"command"`
+	Args            types.List   `tfsdk:"args"`
+	ReadinessProbe  types.Object `tfsdk:"readiness_probe"`
+	LivenessProbe   types.Object `tfsdk:"liveness_probe"`
 }
 
 // appSecretEnv is a variable whose value is a key of a secret.
@@ -104,7 +110,23 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 				Optional:            true,
 				MarkdownDescription: "Name of a registry credentials secret in the tenant, for private images.",
 			},
-			"url": schema.StringAttribute{Computed: true, MarkdownDescription: "Public HTTPS URL of the app."},
+			"visibility": schema.StringAttribute{
+				Optional: true, Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+				MarkdownDescription: "`PUBLIC`: the app has a public address, `url`. `PRIVATE`: it answers only inside the platform's own network, at `internal_url`; " +
+					"that is not a sign-in, and what runs there can reach it. Left out: `PUBLIC` for a new app, and then as it is.",
+			},
+			"command": schema.ListAttribute{
+				Optional: true, ElementType: types.StringType,
+				MarkdownDescription: "Command to run in place of the image's entrypoint, one element per word. " + appUnmanaged,
+			},
+			"args": schema.ListAttribute{
+				Optional: true, ElementType: types.StringType,
+				MarkdownDescription: "Arguments in place of the image's own. " + appUnmanaged,
+			},
+			"readiness_probe": probeAttribute("When an instance may get requests. With a timeout or a failure threshold it needs `period_seconds`."),
+			"liveness_probe":  probeAttribute("When an instance is restarted."),
+			"url":             schema.StringAttribute{Computed: true, MarkdownDescription: "Public HTTPS URL of the app; empty for a private one."},
+			"internal_url":    schema.StringAttribute{Computed: true, MarkdownDescription: "Where a private app answers; null for a public one."},
 		},
 	}
 }
@@ -121,6 +143,9 @@ func (r *appResource) ValidateConfig(ctx context.Context, req resource.ValidateC
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	checkOneOf(&resp.Diagnostics, path.Root("visibility"), cfg.Visibility, platform.AppPublic, platform.AppPrivate)
+	checkProbe(ctx, &resp.Diagnostics, path.Root("readiness_probe"), cfg.ReadinessProbe)
+	checkProbe(ctx, &resp.Diagnostics, path.Root("liveness_probe"), cfg.LivenessProbe)
 	seen := map[string]bool{}
 	for name := range cfg.Env.Elements() {
 		seen[name] = true
@@ -259,7 +284,8 @@ func (m *appModel) input(ctx context.Context, diags *diag.Diagnostics) platform.
 		spec.ImagePullSecrets = []platform.PullSecret{{Name: *s}}
 	}
 	return platform.AppInput{
-		Name: m.Name.ValueString(),
+		Name:       m.Name.ValueString(),
+		Visibility: m.Visibility.ValueString(), // empty when it is not known: a new app is public
 		Template: platform.AppTemplate{
 			Metadata: &platform.AppTemplateMetadata{Annotations: annotations},
 			Spec:     spec,
@@ -295,9 +321,20 @@ func (m *appModel) set(a *platform.App) {
 	} else {
 		m.URL = types.StringValue("")
 	}
+	m.InternalURL, m.Visibility = types.StringPointerValue(a.Status.InternalURL), types.StringValue(a.Visibility)
 	if len(a.Template.Spec.Containers) > 0 {
 		m.Image = types.StringValue(a.Template.Spec.Containers[0].Image)
 	}
+}
+
+// reachable tells whether the address of the app is known: the public one, or
+// that of a private app.
+func reachable(a *platform.App) bool {
+	address := a.Status.URL
+	if a.Visibility == platform.AppPrivate {
+		address = a.Status.InternalURL
+	}
+	return address != nil && *address != ""
 }
 
 // waitReady polls until the platform reports the app's URL: the status is
@@ -305,7 +342,7 @@ func (m *appModel) set(a *platform.App) {
 func (r *appResource) waitReady(ctx context.Context, name string, first *platform.App) (*platform.App, error) {
 	current := first
 	deadline := time.Now().Add(3 * time.Minute)
-	for current.Status.URL == nil || *current.Status.URL == "" {
+	for !reachable(current) {
 		if time.Now().After(deadline) {
 			return current, nil // created; the URL appears on the next refresh
 		}
@@ -332,6 +369,7 @@ func (r *appResource) Create(ctx context.Context, req resource.CreateRequest, re
 		return
 	}
 	in := plan.input(ctx, &resp.Diagnostics)
+	plan.process(ctx, &resp.Diagnostics, &in.Template.Spec.Containers[0], nil)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -368,6 +406,7 @@ func (r *appResource) Read(ctx context.Context, req resource.ReadRequest, resp *
 	}
 	state.set(app)
 	state.readSecretEnv(ctx, app, &resp.Diagnostics)
+	state.readProcess(ctx, app, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -376,6 +415,7 @@ func (r *appResource) Update(ctx context.Context, req resource.UpdateRequest, re
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	in := plan.input(ctx, &resp.Diagnostics)
+	plan.process(ctx, &resp.Diagnostics, &in.Template.Spec.Containers[0], &state)
 	if resp.Diagnostics.HasError() {
 		return
 	}

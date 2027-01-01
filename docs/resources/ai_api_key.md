@@ -4,8 +4,8 @@ page_title: "rso_ai_api_key Resource - rso"
 subcategory: ""
 description: |-
   A static API key for the platform's inference API, for a program that cannot sign in: it is sent as Authorization: Bearer <key> (the api_key of a client library for the chat completions format) or as x-api-key.
-  The key belongs to the tenant, works for inference only, and its usage is metered and billed to the tenant under the key's name. It may be limited to some models and may expire.
-  A key cannot be changed: changing any argument revokes it and creates another, with a new secret. Destroying the resource revokes the key, which stops working at once. A key revoked elsewhere is created again by the next apply. An expired key stays in the state until expires_at is changed.
+  The key belongs to the tenant, works for inference only, and its usage is metered and billed to the tenant under the key's name. It may be limited to some models and to a number of tokens a month, and may expire.
+  Only monthly_token_limit changes in place. Changing any other argument revokes the key and creates another, with a new secret. Destroying the resource revokes the key, which stops working at once. A key revoked elsewhere is created again by the next apply. An expired key stays in the state until expires_at is changed.
   ~> The secret is shown once, at creation, and is stored in the Terraform state. It cannot be imported.
 ---
 
@@ -13,9 +13,9 @@ description: |-
 
 A static API key for the platform's inference API, for a program that cannot sign in: it is sent as `Authorization: Bearer <key>` (the `api_key` of a client library for the chat completions format) or as `x-api-key`.
 
-The key belongs to the tenant, works for inference only, and its usage is metered and billed to the tenant under the key's name. It may be limited to some models and may expire.
+The key belongs to the tenant, works for inference only, and its usage is metered and billed to the tenant under the key's name. It may be limited to some models and to a number of tokens a month, and may expire.
 
-A key cannot be changed: changing any argument revokes it and creates another, with a new secret. Destroying the resource revokes the key, which stops working at once. A key revoked elsewhere is created again by the next apply. An expired key stays in the state until `expires_at` is changed.
+Only `monthly_token_limit` changes in place. Changing any other argument revokes the key and creates another, with a new secret. Destroying the resource revokes the key, which stops working at once. A key revoked elsewhere is created again by the next apply. An expired key stays in the state until `expires_at` is changed.
 
 ~> The secret is shown once, at creation, and is stored in the Terraform state. It cannot be imported.
 
@@ -23,11 +23,14 @@ A key cannot be changed: changing any argument revokes it and creates another, w
 
 ```terraform
 # A static key for the inference API, for a program that cannot sign in. It
-# is limited to one family of models and stops working at the end of June.
+# is limited to one family of models and to two million tokens a month, and
+# stops working at the end of June.
 resource "rso_ai_api_key" "ci" {
   name       = "tf-example-inference"
   models     = ["qwen3"]
   expires_at = "2027-06-30T00:00:00Z"
+
+  monthly_token_limit = 2000000
 }
 
 # The key is only available at creation. A client sends it as
@@ -49,6 +52,7 @@ output "inference_api_key" {
 
 - `expires_at` (String) RFC 3339 instant the key stops working, in the future. Omit for a key that does not expire. Changing it creates a new key.
 - `models` (List of String) Models the key may use, at most 50. An entry with a tag (`qwen3:8b`) is that model, one without (`qwen3`) is every tag of it. Omit for every model. Changing it creates a new key.
+- `monthly_token_limit` (Number) Tokens the key may use in a calendar month (UTC), prompt and answer together, at least 1. Past it the inference API answers 429 until the next month; other keys go on. The tenant's own quota (`aiTokens`) holds as well, whichever is reached first. Omit for no limit of its own. It changes in place, without a new secret.
 
 ### Read-Only
 

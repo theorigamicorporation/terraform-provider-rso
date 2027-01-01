@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -57,6 +58,7 @@ type Server struct {
 	instanceExtras
 	kubernetes
 	workloads
+	settings
 }
 
 func newServer() *Server {
@@ -75,6 +77,7 @@ func newServer() *Server {
 	s.instanceExtras = newInstanceExtras()
 	s.kubernetes = newKubernetes()
 	s.workloads = newWorkloads()
+	s.settings = newSettings()
 	return s
 }
 
@@ -191,7 +194,9 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.handleAI(w, has, v, input) || s.handleDisks(w, has, input) || s.handleFirewall(w, has, v, input) ||
 		s.handleBackupsAndAlerts(w, has, v, input) || s.handleKubernetes(w, has, v, input) ||
-		s.handleWorkers(w, has, v, input) || s.handleCaches(w, has, v, input, tenant) {
+		s.handleWorkers(w, has, v, input) || s.handleCaches(w, has, v, input, tenant) ||
+		s.handleBucketSettings(w, has, v) || s.handleBucketAccess(w, has, v) || s.handlePoolers(w, has, v, input, tenant) ||
+		s.handleAlertChannels(w, has, v, input) || s.handleMarketplace(w, has, v, input) {
 		return
 	}
 	switch {
@@ -353,6 +358,14 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	// ---- postgres
 	case has("createPostgresCluster"), has("updatePostgresCluster"):
 		name := str(input, "name")
+		if before, ok := s.Postgres[name]; ok {
+			spec, _ := input["spec"].(map[string]any)
+			if asked, running := spec["majorVersion"], postgresMajor(before); asked != nil && asked != running {
+				fieldError(w, "spec.majorVersion", "The major version of a cluster cannot be changed")
+				return
+			}
+			spec["majorVersion"] = postgresMajor(before)
+		}
 		s.Postgres[name] = input
 		key := "createPostgresCluster"
 		if strings.Contains(req.Query, "updatePostgresCluster") {
@@ -361,6 +374,8 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		data(w, map[string]any{key: pg(name, tenant, input)})
 	case has("deletePostgresCluster"):
 		delete(s.Postgres, str(v, "name"))
+		delete(s.Poolers, str(v, "name")+"/RW")
+		delete(s.Poolers, str(v, "name")+"/RO")
 		data(w, map[string]any{"deletePostgresCluster": true})
 	case has("postgresClusterByCluster"):
 		if in, ok := s.Postgres[str(v, "name")]; ok {
@@ -447,6 +462,10 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			gqlError(w, "QUOTA_EXCEEDED", "Quota exceeded for vcpu: using 0, requested 128 more, limit 16")
 			return
 		}
+		if (input["templateVmId"] == nil) == (input["imageVmid"] == nil) {
+			gqlError(w, "VALIDATION_ERROR", "Give a template or an image")
+			return
+		}
 		ids, _ := input["sshKeyIds"].([]any)
 		for _, id := range ids {
 			if _, ok := s.SSHKeys[fmt.Sprint(id)]; !ok {
@@ -456,7 +475,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		s.nextVMID++
 		id := s.nextVMID
-		s.VMs[id] = map[string]any{"name": input["name"], "cores": input["cpus"], "memory": input["memory"], "status": "running", "sshKeyIds": ids}
+		s.VMs[id] = map[string]any{"name": input["name"], "cores": input["cpus"], "memory": input["memory"], "status": "running", "sshKeyIds": ids, "image": input["imageVmid"]}
 		task := fmt.Sprintf("task-%d", id)
 		s.Tasks[task] = id
 		data(w, map[string]any{"createInstance": task})
@@ -523,9 +542,11 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.Buckets[name] = true
+		s.BucketSettings[name] = newBucketSettings(name, v["lock"])
 		data(w, map[string]any{"createBucket": bucket(name)})
 	case has("deleteBucket"):
 		delete(s.Buckets, str(v, "name"))
+		s.forgetBucket(str(v, "name"))
 		data(w, map[string]any{"deleteBucket": true})
 	case has("buckets"):
 		out := []map[string]any{}
@@ -535,17 +556,25 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		data(w, map[string]any{"buckets": out})
 	case has("createObjectStorageKey"):
 		name := str(v, "name")
+		grants, limited, ok := s.grants(w, v)
+		if !ok {
+			return
+		}
+		if limited {
+			s.KeyScopes[name] = grants
+		}
 		s.BucketKeys[name] = "AKIAMOCK" + strings.ToUpper(name)
 		data(w, map[string]any{"createObjectStorageKey": map[string]any{
-			"name": name, "accessKeyId": s.BucketKeys[name], "secretAccessKey": "mock-secret-" + name,
+			"name": name, "accessKeyId": s.BucketKeys[name], "secretAccessKey": "mock-secret-" + name, "scope": s.KeyScopes[name],
 		}})
 	case has("deleteObjectStorageKey"):
 		delete(s.BucketKeys, str(v, "name"))
+		delete(s.KeyScopes, str(v, "name"))
 		data(w, map[string]any{"deleteObjectStorageKey": true})
 	case has("objectStorageKeys"):
 		out := []map[string]any{}
 		for name, id := range s.BucketKeys {
-			out = append(out, map[string]any{"name": name, "accessKeyId": id})
+			out = append(out, map[string]any{"name": name, "accessKeyId": id, "scope": s.KeyScopes[name]})
 		}
 		data(w, map[string]any{"objectStorageKeys": out})
 
@@ -571,7 +600,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		// A zone of the tenant's own is all its: the zone itself, wildcards,
 		// names with an underscore and MX records. An offered zone is shared.
-		if !under(name, zone) || (!owned && (name == zone || strings.ContainsAny(name, "*_") || input["type"] == "MX")) {
+		if !under(name, zone) || (!owned && (name == zone || strings.ContainsAny(name, "*_") || slices.Contains([]any{"MX", "SRV", "CAA"}, input["type"]))) {
 			gqlError(w, "BAD_USER_INPUT", "The name must be inside the zone")
 			return
 		}
@@ -676,9 +705,9 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	// ---- quota, cost
 	case has("quota"):
 		data(w, map[string]any{"quota": []map[string]any{
-			{"name": "vcpu", "used": 4, "limit": 16}, {"name": "ramGb", "used": 8, "limit": 64},
-			{"name": "diskGb", "used": 100, "limit": 1000}, {"name": "vms", "used": 1, "limit": 10},
-			{"name": "apps", "used": 2, "limit": 20}, {"name": "pgClusters", "used": 0, "limit": 2},
+			{"name": "vcpu", "used": 4, "limit": 16, "defaultLimit": 16, "automaticUpTo": 32}, {"name": "ramGb", "used": 8, "limit": 64, "defaultLimit": 64, "automaticUpTo": 128},
+			{"name": "diskGb", "used": 100, "limit": 1000, "defaultLimit": 1000, "automaticUpTo": 2000}, {"name": "vms", "used": 1, "limit": 10, "defaultLimit": 10, "automaticUpTo": nil},
+			{"name": "apps", "used": 2, "limit": 20, "defaultLimit": 20, "automaticUpTo": 40}, {"name": "pgClusters", "used": 0, "limit": 2, "defaultLimit": 2, "automaticUpTo": 4},
 		}})
 	case has("costEstimate"):
 		data(w, map[string]any{"costEstimate": map[string]any{"currency": "EUR", "hourlyTotal": 0.0154, "monthlyTotal": 11.242}})
@@ -720,6 +749,18 @@ func keepUnsaid(before, input map[string]any) {
 	if container := AppContainer(input); container["env"] == nil {
 		container["env"] = AppContainer(before)["env"]
 	}
+	container, had := AppContainer(input), AppContainer(before)
+	for _, field := range []string{"command", "args", "readinessProbe", "livenessProbe"} {
+		if container[field] == nil {
+			container[field] = had[field]
+		}
+		if probe, ok := container[field].(map[string]any); ok && probe["type"] == "NONE" {
+			container[field] = nil
+		}
+	}
+	if input["visibility"] == nil {
+		input["visibility"] = before["visibility"]
+	}
 	if spec := AppSpec(input); spec != nil && spec["imagePullSecrets"] == nil {
 		spec["imagePullSecrets"] = AppSpec(before)["imagePullSecrets"]
 	}
@@ -727,20 +768,32 @@ func keepUnsaid(before, input map[string]any) {
 
 func app(name, tenant string, input map[string]any) map[string]any {
 	container := AppContainer(input)
+	status := map[string]any{"url": "https://" + name + "." + tenant + ".example.test", "internalUrl": nil, "latestReadyRevisionName": name + "-00001"}
+	if input["visibility"] == "PRIVATE" {
+		status["url"], status["internalUrl"] = "", "http://"+name+"."+tenant+".svc.cluster.local"
+	}
 	return map[string]any{
-		"name": name, "namespace": tenant,
-		"status":   map[string]any{"url": "https://" + name + "." + tenant + ".example.test", "latestReadyRevisionName": name + "-00001"},
-		"template": map[string]any{"spec": map[string]any{"containers": []map[string]any{{"image": strOf(container, "image"), "env": container["env"]}}}},
+		"name": name, "namespace": tenant, "status": status, "visibility": orElse(input, "visibility", "PUBLIC"),
+		"template": map[string]any{"spec": map[string]any{"containers": []map[string]any{{
+			"image": strOf(container, "image"), "env": container["env"], "command": container["command"], "args": container["args"],
+			"readinessProbe": container["readinessProbe"], "livenessProbe": container["livenessProbe"],
+		}}}},
 	}
 }
 
 func pg(name, tenant string, input map[string]any) map[string]any {
 	spec, _ := input["spec"].(map[string]any)
 	storage, _ := spec["storage"].(map[string]any)
+	var replicas any
+	if instances, _ := spec["instances"].(float64); instances > 1 {
+		replicas = name + "-ro." + tenant + ".svc.cluster.local"
+	}
+	major := postgresMajor(input)
 	return map[string]any{
 		"name": name, "namespace": tenant,
-		"spec":   map[string]any{"instances": spec["instances"], "storage": map[string]any{"size": storage["size"]}},
-		"status": map[string]any{"phase": "Cluster in healthy state", "url": nil},
+		"spec":      map[string]any{"instances": spec["instances"], "storage": map[string]any{"size": storage["size"]}, "majorVersion": major},
+		"status":    map[string]any{"phase": "Cluster in healthy state", "url": nil, "version": fmt.Sprintf("%v.1", major)},
+		"endpoints": map[string]any{"host": name + "-rw." + tenant + ".svc.cluster.local", "readOnlyHost": replicas, "port": 5432},
 	}
 }
 

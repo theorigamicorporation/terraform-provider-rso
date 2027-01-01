@@ -3,46 +3,47 @@
 page_title: "rso_bucket_key Resource - rso"
 subcategory: ""
 description: |-
-  An S3 access key for the tenant's buckets. It can read and write the objects in every bucket of the tenant and nothing else; it cannot create or delete buckets. The secret is returned once, at creation, and stored in state.
+  An S3 access key for the tenant's buckets. With buckets it reaches only those. Without, it can read and write the objects in every bucket of the tenant, those created later included. It cannot create or delete buckets. An app, a worker or a scheduled job needs no key: see rso_bucket_access. The secret is returned once, at creation, and stored in state.
 ---
 
 # rso_bucket_key (Resource)
 
-An S3 access key for the tenant's buckets. It can read and write the objects in every bucket of the tenant and nothing else; it cannot create or delete buckets. The secret is returned once, at creation, and stored in state.
+An S3 access key for the tenant's buckets. With `buckets` it reaches only those. Without, it can read and write the objects in every bucket of the tenant, those created later included. It cannot create or delete buckets. An app, a worker or a scheduled job needs no key: see `rso_bucket_access`. The secret is returned once, at creation, and stored in state.
 
 ## Example Usage
 
 ```terraform
-# An S3-compatible bucket and an access key for it.
-resource "rso_bucket" "assets" {
-  name = "tf-example-assets"
-}
-
+# A key for every bucket of the tenant.
 resource "rso_bucket_key" "ci" {
   name = "tf-example-ci"
 }
 
-# Point any S3 client at these, with path-style addressing. `bucket` is the
-# real name on the endpoint (the name above with your tenant's prefix):
-#   AWS_DEFAULT_REGION=<region> aws --endpoint-url <endpoint> s3 ls s3://<bucket>/
-output "bucket" {
-  value = rso_bucket.assets.bucket
+# A key that reaches one bucket only.
+resource "rso_bucket" "site" {
+  name        = "tf-example-site"
+  public_read = true
+
+  cors_rules = [{
+    allowed_origins = ["https://www.example.com"]
+    allowed_methods = ["GET", "HEAD"]
+    max_age_seconds = 3600
+  }]
 }
 
-output "region" {
-  value = rso_bucket.assets.region
-}
+resource "rso_bucket_key" "site" {
+  name = "tf-example-site"
 
-output "endpoint" {
-  value = rso_bucket.assets.endpoint
+  buckets = [
+    { name = rso_bucket.site.name, access = "WRITE" },
+  ]
 }
 
 output "access_key_id" {
-  value = rso_bucket_key.ci.access_key_id
+  value = rso_bucket_key.site.access_key_id
 }
 
 output "secret_access_key" {
-  value     = rso_bucket_key.ci.secret_access_key
+  value     = rso_bucket_key.site.secret_access_key
   sensitive = true
 }
 ```
@@ -54,8 +55,20 @@ output "secret_access_key" {
 
 - `name` (String) Key name, unique within the tenant. Changing it creates a new key and revokes the old one.
 
+### Optional
+
+- `buckets` (Attributes Set) The only buckets the key reaches, at least one. Left out, it reaches every bucket of the tenant. Changing it creates a new key, with a new secret. A bucket that is deleted is taken off the key for good, so the plan then shows a new key. (see [below for nested schema](#nestedatt--buckets))
+
 ### Read-Only
 
 - `access_key_id` (String) S3 access key id.
 - `id` (String) The ID of this resource.
 - `secret_access_key` (String, Sensitive) S3 secret access key.
+
+<a id="nestedatt--buckets"></a>
+### Nested Schema for `buckets`
+
+Required:
+
+- `access` (String) `READ` to read and list objects, `WRITE` to also write and delete them.
+- `name` (String) The bucket: `rso_bucket.example.name`, not its `bucket`.

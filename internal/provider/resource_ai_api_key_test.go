@@ -14,8 +14,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 )
 
-// The ai example: the models data source and an inference key. A key cannot
-// be changed, so every argument replaces it, with a new secret.
+// The ai example: the models data source and an inference key. Every argument
+// but the token limit replaces the key, with a new secret.
 func TestAccAIAPIKey(t *testing.T) {
 	api := newAccAPI(t)
 	var id, secret string
@@ -48,6 +48,7 @@ func TestAccAIAPIKey(t *testing.T) {
 					resource.TestCheckResourceAttr("rso_ai_api_key.ci", "models.#", "1"),
 					resource.TestCheckResourceAttr("rso_ai_api_key.ci", "models.0", "qwen3"),
 					resource.TestCheckResourceAttr("rso_ai_api_key.ci", "expires_at", "2027-06-30T00:00:00Z"),
+					resource.TestCheckResourceAttr("rso_ai_api_key.ci", "monthly_token_limit", "2000000"),
 					resource.TestCheckResourceAttrSet("data.rso_ai_models.all", "models.#"),
 					remember,
 				),
@@ -120,6 +121,98 @@ func TestAccAIAPIKeyRevokedElsewhere(t *testing.T) {
 			},
 		},
 	})
+}
+
+// The token limit changes without a new secret, also back to none, and a change
+// in the console is undone.
+func TestAccAIAPIKeyTokenLimit(t *testing.T) {
+	api := newAccAPI(t)
+	if api == nil {
+		t.Skip("mock only: looks into the fake API")
+	}
+	const address = "rso_ai_api_key.k"
+	config := func(limit string) string {
+		return "resource \"rso_ai_api_key\" \"k\" {\n  name = \"limited\"\n" + limit + "\n}\n"
+	}
+	update, secret := planned(address, plancheck.ResourceActionUpdate), ""
+	same := func(s *terraform.State) error {
+		now := s.RootModule().Resources[address].Primary.Attributes["secret"]
+		if secret != "" && now != secret {
+			return fmt.Errorf("the key has another secret")
+		}
+		secret = now
+		return nil
+	}
+	has := func(want any) resource.TestCheckFunc {
+		return resource.ComposeTestCheckFunc(same, func(*terraform.State) error {
+			for _, key := range api.AIKeys {
+				if key["monthlyTokenLimit"] != want {
+					return fmt.Errorf("the limit is %v, want %v", key["monthlyTokenLimit"], want)
+				}
+			}
+			return nil
+		})
+	}
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			refusedPlan(config("monthly_token_limit = 0"), "is 1 to"),
+			{Config: config(""), Check: resource.ComposeTestCheckFunc(has(nil), resource.TestCheckNoResourceAttr(address, "monthly_token_limit"))},
+			{Config: config("monthly_token_limit = 5000"), ConfigPlanChecks: update, Check: has(5000.0)},
+			{Config: config("monthly_token_limit = 9000"), ConfigPlanChecks: update, Check: has(9000.0)},
+			{
+				PreConfig: func() {
+					api.Change(func() {
+						for _, key := range api.AIKeys {
+							key["monthlyTokenLimit"] = 1.0
+						}
+					})
+				},
+				Config: config("monthly_token_limit = 9000"), ConfigPlanChecks: update, Check: has(9000.0),
+			},
+			{Config: config(""), ConfigPlanChecks: update, Check: has(nil)},
+			{Config: config(""), ConfigPlanChecks: planned(address, plancheck.ResourceActionNoop)},
+		},
+	})
+}
+
+func TestAccAIModelTokenLimit(t *testing.T) {
+	api := newAccAPI(t)
+	if api == nil {
+		t.Skip("mock only: looks into the fake API")
+	}
+	const address = "rso_ai_model_token_limit.m"
+	config := func(model, limit string) string {
+		return fmt.Sprintf("resource \"rso_ai_model_token_limit\" \"m\" {\n  model = %q\n  monthly_token_limit = %s\n}\n", model, limit)
+	}
+	has := func(model string, want float64) resource.TestCheckFunc {
+		return func(*terraform.State) error {
+			if len(api.AIModelLimits) != 1 || api.AIModelLimits[model] != want {
+				return fmt.Errorf("the limits are %v, want %s: %g", api.AIModelLimits, model, want)
+			}
+			return nil
+		}
+	}
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			refusedPlan(config("not a model", "1"), "Invalid model"),
+			refusedPlan(config("qwen3:8b", "-1"), "Value out of range"),
+			{Config: config("qwen3:8b", "100"), Check: has("qwen3:8b", 100)},
+			{Config: config("qwen3:8b", "0"), ConfigPlanChecks: planned(address, plancheck.ResourceActionUpdate), Check: has("qwen3:8b", 0)},
+			{ResourceName: address, ImportState: true, ImportStateVerify: true},
+			// The platform keeps a name without a tag as latest: no endless change.
+			{Config: config("mistral", "7"), ConfigPlanChecks: planned(address, plancheck.ResourceActionReplace), Check: has("mistral:latest", 7)},
+			{Config: config("mistral", "7"), ConfigPlanChecks: planned(address, plancheck.ResourceActionNoop)},
+			{
+				PreConfig: func() { api.Change(func() { clear(api.AIModelLimits) }) },
+				Config:    config("mistral", "7"), ConfigPlanChecks: planned(address, plancheck.ResourceActionCreate), Check: has("mistral:latest", 7),
+			},
+		},
+	})
+	if len(api.AIModelLimits) != 0 {
+		t.Fatalf("not removed: %v", api.AIModelLimits)
+	}
 }
 
 func TestAccAIAPIKeyRefusedInputs(t *testing.T) {

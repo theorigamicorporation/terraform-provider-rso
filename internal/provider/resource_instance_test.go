@@ -28,3 +28,21 @@ func TestAccInstance(t *testing.T) {
 		t.Fatalf("instance not destroyed: %v", api.VMs)
 	}
 }
+
+func TestAccInstanceFromImage(t *testing.T) {
+	api := newAccAPI(t)
+	if api == nil {
+		t.Skip("needs the fake API")
+	}
+	config := func(source string) string {
+		return "resource \"rso_instance\" \"i\" {\n  name = \"copy\"\n  cpus = 1\n  memory_mb = 1024\n" + source + "\n}\n"
+	}
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			refusedPlan(config(""), "exactly one of template and image_id"),
+			refusedPlan(config("template = \"ubuntu-26.04\"\nimage_id = 9001"), "exactly one of template and image_id"),
+			{Config: config("image_id = 9001"), Check: resource.TestCheckResourceAttr("rso_instance.i", "image_id", "9001")},
+		},
+	})
+}

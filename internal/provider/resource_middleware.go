@@ -5,7 +5,9 @@ package provider
 
 import (
 	"context"
+	"maps"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -49,6 +51,10 @@ type middlewareModel struct {
 	RedirectRegex  *middlewareRedirectRegexModel  `tfsdk:"redirect_regex"`
 	RedirectScheme *middlewareRedirectSchemeModel `tfsdk:"redirect_scheme"`
 	StripPrefix    *middlewareStripPrefixModel    `tfsdk:"strip_prefix"`
+	IPAllowList    *middlewareIPAllowListModel    `tfsdk:"ip_allow_list"`
+	RateLimit      *middlewareRateLimitModel      `tfsdk:"rate_limit"`
+	Headers        *middlewareHeadersModel        `tfsdk:"headers"`
+	Compress       *middlewareCompressModel       `tfsdk:"compress"`
 }
 
 func NewMiddlewareResource() resource.Resource { return &middlewareResource{} }
@@ -61,7 +67,8 @@ func (r *middlewareResource) Schema(_ context.Context, _ resource.SchemaRequest,
 	replace := []planmodifier.Object{objectplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "A middleware changes requests on their way through an `rso_ingress_route`: it asks for a password, " +
-			"redirects, or strips a path prefix. Set exactly one of the four blocks. The API has no update, so every change replaces the middleware.",
+			"redirects, strips a path prefix, lets only some addresses through, limits the rate of requests, sets headers or compresses the answers. " +
+			"Set exactly one of the blocks. The API has no update, so every change replaces the middleware.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"name": schema.StringAttribute{
@@ -71,7 +78,7 @@ func (r *middlewareResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			},
 			"type": schema.StringAttribute{
 				Computed:            true,
-				MarkdownDescription: "Which block is set: `basicAuth`, `redirectRegex`, `redirectScheme` or `stripPrefix`.",
+				MarkdownDescription: "Which block is set: `basicAuth`, `redirectRegex`, `redirectScheme`, `stripPrefix`, `ipAllowList`, `rateLimit`, `headers` or `compress`.",
 				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"basic_auth": schema.SingleNestedAttribute{
@@ -111,6 +118,7 @@ func (r *middlewareResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			},
 		},
 	}
+	maps.Copy(resp.Schema.Attributes, middlewareEdgeBlocks(replace))
 }
 
 func (r *middlewareResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
@@ -118,7 +126,7 @@ func (r *middlewareResource) Configure(_ context.Context, req resource.Configure
 }
 
 // input builds the API value; ok is false unless exactly one block is set.
-func (m *middlewareModel) input() (in platform.Middleware, ok bool) {
+func (m *middlewareModel) input(ctx context.Context, diags *diag.Diagnostics) (in platform.Middleware, ok bool) {
 	in.Name = m.Name.ValueString()
 	set := 0
 	if m.BasicAuth != nil {
@@ -149,12 +157,14 @@ func (m *middlewareModel) input() (in platform.Middleware, ok bool) {
 		}
 		in.StripPrefix = &platform.StripPrefix{Prefixes: prefixes}
 	}
+	set += m.edgeInput(ctx, diags, &in)
 	return in, set == 1
 }
 
 // setFromAPI fills the model on import. The password of basic_auth is never
 // returned, so an imported basic_auth middleware is replaced on the next apply.
-func (m *middlewareModel) setFromAPI(a *platform.Middleware) {
+func (m *middlewareModel) setFromAPI(ctx context.Context, diags *diag.Diagnostics, a *platform.Middleware) {
+	m.setEdge(ctx, diags, a)
 	m.ID = types.StringValue(a.Name)
 	m.Name = types.StringValue(a.Name)
 	m.Type = types.StringValue(a.Type)
@@ -185,9 +195,12 @@ func (r *middlewareResource) Create(ctx context.Context, req resource.CreateRequ
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	in, ok := plan.input()
+	in, ok := plan.input(ctx, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	if !ok {
-		resp.Diagnostics.AddError("Invalid middleware", "Set exactly one of basic_auth, redirect_regex, redirect_scheme and strip_prefix.")
+		resp.Diagnostics.AddError("Invalid middleware", "Set exactly one of basic_auth, redirect_regex, redirect_scheme, strip_prefix, ip_allow_list, rate_limit, headers and compress.")
 		return
 	}
 	if _, err := r.api.CreateMiddleware(ctx, in); err != nil {
@@ -218,7 +231,7 @@ func (r *middlewareResource) Read(ctx context.Context, req resource.ReadRequest,
 	// as written; the API fills the model only when the state has no type
 	// yet, i.e. on import.
 	if state.Type.IsNull() || state.Type.ValueString() == "" {
-		state.setFromAPI(middleware)
+		state.setFromAPI(ctx, &resp.Diagnostics, middleware)
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }

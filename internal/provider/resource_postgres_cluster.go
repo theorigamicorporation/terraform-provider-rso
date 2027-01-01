@@ -10,6 +10,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -30,6 +31,10 @@ type postgresClusterModel struct {
 	MemoryLimit   types.String `tfsdk:"memory_limit"`
 	Phase         types.String `tfsdk:"phase"`
 	Host          types.String `tfsdk:"host"`
+	ReadOnlyHost  types.String `tfsdk:"read_only_host"`
+	Port          types.Int64  `tfsdk:"port"`
+	MajorVersion  types.Int64  `tfsdk:"major_version"`
+	Version       types.String `tfsdk:"version"`
 }
 
 func NewPostgresClusterResource() resource.Resource { return &postgresClusterResource{} }
@@ -62,6 +67,21 @@ func (r *postgresClusterResource) Schema(_ context.Context, _ resource.SchemaReq
 			"memory_limit":   schema.StringAttribute{Optional: true, MarkdownDescription: "Memory limit per instance, e.g. `1Gi`."},
 			"phase":          schema.StringAttribute{Computed: true, MarkdownDescription: "Cluster phase reported by the operator."},
 			"host":           schema.StringAttribute{Computed: true, MarkdownDescription: "In-cluster host name of the read-write service."},
+			"read_only_host": schema.StringAttribute{Computed: true, MarkdownDescription: "In-cluster host name of the replicas, for reading. Null for a cluster of one instance."},
+			"port":           schema.Int64Attribute{Computed: true, MarkdownDescription: "Port of both hosts."},
+			"major_version": schema.Int64Attribute{
+				Optional: true, Computed: true,
+				// A cluster of a state that does not have the version yet is not
+				// replaced for it: the platform refuses another version itself.
+				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown(), int64planmodifier.RequiresReplaceIf(
+					func(_ context.Context, req planmodifier.Int64Request, resp *int64planmodifier.RequiresReplaceIfFuncResponse) {
+						resp.RequiresReplace = !req.StateValue.IsNull()
+					}, "Another version is a new cluster.", "Another version is a new cluster.")},
+				MarkdownDescription: "Major version of PostgreSQL, such as `18`. Omit for the platform's default. " +
+					"The version of a cluster cannot be changed: **changing it destroys the cluster with its data and creates an empty one.** " +
+					"To move to another version, create a second cluster and copy the data.",
+			},
+			"version": schema.StringAttribute{Computed: true, MarkdownDescription: "The release the cluster runs, such as `18.7`. Null while it is not known, shortly after the create."},
 		},
 	}
 }
@@ -82,6 +102,17 @@ func (m *postgresClusterModel) input() platform.PostgresClusterInput {
 }
 
 func (m *postgresClusterModel) set(a *platform.PostgresCluster, tenant string) {
+	m.ReadOnlyHost, m.Port = types.StringPointerValue(a.Endpoints.ReadOnlyHost), types.Int64Value(int64(a.Endpoints.Port))
+	m.Version = types.StringNull()
+	if a.Status != nil && a.Status.Version != nil {
+		m.Version = types.StringValue(*a.Status.Version)
+	}
+	switch {
+	case a.Spec.MajorVersion != nil:
+		m.MajorVersion = types.Int64Value(int64(*a.Spec.MajorVersion))
+	case m.MajorVersion.IsUnknown():
+		m.MajorVersion = types.Int64Null() // not known yet; a later refresh has it
+	}
 	m.ID = types.StringValue(a.Name)
 	m.Name = types.StringValue(a.Name)
 	m.Instances = types.Int64Value(int64(a.Spec.Instances))
@@ -102,7 +133,12 @@ func (r *postgresClusterResource) Create(ctx context.Context, req resource.Creat
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	created, err := r.api.CreatePostgresCluster(ctx, plan.input())
+	in := plan.input()
+	if known(plan.MajorVersion) {
+		major := int(plan.MajorVersion.ValueInt64())
+		in.Spec.MajorVersion = &major
+	}
+	created, err := r.api.CreatePostgresCluster(ctx, in)
 	if err != nil {
 		apiError(&resp.Diagnostics, "create the PostgreSQL cluster", err)
 		return

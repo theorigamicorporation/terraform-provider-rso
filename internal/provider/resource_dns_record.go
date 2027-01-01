@@ -56,11 +56,13 @@ func (r *dnsRecordResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			},
 			"type": schema.StringAttribute{
 				Required: true, PlanModifiers: replace,
-				MarkdownDescription: "`A`, `AAAA`, `CNAME`, `TXT` or, in a zone of your own, `MX`. Changing it creates a new record.",
+				MarkdownDescription: "`A`, `AAAA`, `CNAME`, `TXT` or, in a zone of your own, `MX`, `SRV` or `CAA`. Changing it creates a new record.",
 			},
 			"content": schema.StringAttribute{
-				Required:            true,
-				MarkdownDescription: "Value of the record: an address for `A` and `AAAA`, a host name for `CNAME`, text for `TXT`, a priority and a mail host for `MX` (`10 mail.example.com`). Private and internal targets are refused.",
+				Required: true,
+				MarkdownDescription: "Value of the record: an address for `A` and `AAAA`, a host name for `CNAME`, text for `TXT`, a priority and a mail host for `MX` (`10 mail.example.com`), " +
+					"a priority, a weight, a port and a host name for `SRV` (`10 5 5060 sip.example.com`, under a name such as `_sip._tcp.example.com`), " +
+					"or flags, a tag and a value in quotes for `CAA` (`0 issue \"ca.example.net\"`). Private and internal targets are refused.",
 			},
 			"ttl": schema.Int64Attribute{
 				Optional: true, Computed: true,
