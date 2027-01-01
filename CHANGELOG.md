@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.4.0 - 2027-01-01
+
 ### Added
 
 - `rso_ai_api_key`: `monthly_token_limit`, which changes in place without a new
