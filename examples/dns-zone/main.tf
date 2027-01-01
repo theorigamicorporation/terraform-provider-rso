@@ -57,3 +57,19 @@ resource "rso_dns_record" "mail" {
   type    = "MX"
   content = "10 mail.${rso_dns_zone.own.domain}"
 }
+
+# Where a service runs: priority, weight, port and host name.
+resource "rso_dns_record" "sip" {
+  zone    = rso_dns_zone.own.domain
+  name    = "_sip._tcp.${rso_dns_zone.own.domain}"
+  type    = "SRV"
+  content = "10 5 5060 sip.${rso_dns_zone.own.domain}"
+}
+
+# Which authority may issue certificates for the domain.
+resource "rso_dns_record" "authority" {
+  zone    = rso_dns_zone.own.domain
+  name    = rso_dns_zone.own.domain
+  type    = "CAA"
+  content = "0 issue \"ca.example.net\""
+}

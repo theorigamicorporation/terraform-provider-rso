@@ -19,9 +19,11 @@ type ai struct {
 	// no longer lists it.
 	AIKeys    map[string]map[string]any
 	nextAIKey int
+	// AIModelLimits maps a model with its tag to its tokens a month.
+	AIModelLimits map[string]any
 }
 
-func newAI() ai { return ai{AIKeys: map[string]map[string]any{}} }
+func newAI() ai { return ai{AIKeys: map[string]map[string]any{}, AIModelLimits: map[string]any{}} }
 
 var (
 	aiKeyName  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -114,8 +116,33 @@ func (s *Server) handleAI(w http.ResponseWriter, has func(string) bool, v, input
 		s.AIKeys[id] = map[string]any{
 			"id": id, "name": name, "preview": "rso_ai_" + id, "models": models, "createdBy": "test",
 			"createdAt": "2026-01-01T00:00:00.000Z", "expiresAt": expires, "lastUsedAt": nil,
+			"monthlyTokenLimit": input["monthlyTokenLimit"], "tokensThisMonth": 0,
 		}
 		data(w, map[string]any{"createAiApiKey": map[string]any{"apiKey": s.AIKeys[id], "secret": "rso_ai_" + id + "_secret-of-" + name}})
+	case has("setAiApiKeyTokenLimit"):
+		key, ok := s.AIKeys[strOf(v, "id")]
+		if !ok {
+			gqlError(w, "NOT_FOUND", "API key not found")
+			return true
+		}
+		if limit, set := v["limit"].(float64); set && limit < 1 {
+			fieldError(w, "monthlyTokenLimit", "A limit is a whole number of at least 1")
+			return true
+		}
+		key["monthlyTokenLimit"] = v["limit"]
+		data(w, map[string]any{"setAiApiKeyTokenLimit": key})
+	case has("setAiModelTokenLimit"):
+		model := strOf(v, "model")
+		if !strings.Contains(model, ":") {
+			model += ":latest"
+		}
+		s.AIModelLimits[model] = v["limit"]
+		if v["limit"] == nil {
+			delete(s.AIModelLimits, model)
+		}
+		data(w, map[string]any{"setAiModelTokenLimit": s.modelLimits()})
+	case has("aiModelTokenLimits"):
+		data(w, map[string]any{"aiModelTokenLimits": s.modelLimits()})
 	case has("revokeAiApiKey"):
 		id := strOf(v, "id")
 		if _, ok := s.AIKeys[id]; !ok {
@@ -144,4 +171,12 @@ func (s *Server) handleAI(w http.ResponseWriter, has func(string) bool, v, input
 		return false
 	}
 	return true
+}
+
+func (s *Server) modelLimits() []map[string]any {
+	rows := []map[string]any{}
+	for _, model := range sortedKeys(s.AIModelLimits) {
+		rows = append(rows, map[string]any{"model": model, "limit": s.AIModelLimits[model], "used": 0})
+	}
+	return rows
 }

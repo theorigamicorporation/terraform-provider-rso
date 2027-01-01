@@ -46,9 +46,9 @@ resource "rso_dns_record" "api" {
 
 ### Required
 
-- `content` (String) Value of the record: an address for `A` and `AAAA`, a host name for `CNAME`, text for `TXT`, a priority and a mail host for `MX` (`10 mail.example.com`). Private and internal targets are refused.
+- `content` (String) Value of the record: an address for `A` and `AAAA`, a host name for `CNAME`, text for `TXT`, a priority and a mail host for `MX` (`10 mail.example.com`), a priority, a weight, a port and a host name for `SRV` (`10 5 5060 sip.example.com`, under a name such as `_sip._tcp.example.com`), or flags, a tag and a value in quotes for `CAA` (`0 issue "ca.example.net"`). Private and internal targets are refused.
 - `name` (String) Full name of the record inside the zone, in lower case, e.g. `shop.example.com`. In a zone of your own the zone's name itself is the record at its top. Changing it creates a new record.
-- `type` (String) `A`, `AAAA`, `CNAME`, `TXT` or, in a zone of your own, `MX`. Changing it creates a new record.
+- `type` (String) `A`, `AAAA`, `CNAME`, `TXT` or, in a zone of your own, `MX`, `SRV` or `CAA`. Changing it creates a new record.
 - `zone` (String) Name of the zone, e.g. `example.com`. Changing it creates a new record.
 
 ### Optional

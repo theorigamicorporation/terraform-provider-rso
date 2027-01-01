@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf16"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -59,6 +60,7 @@ type metricAlertRuleModel struct {
 	Threshold       types.Float64 `tfsdk:"threshold"`
 	DurationMinutes types.Int64   `tfsdk:"duration_minutes"`
 	Enabled         types.Bool    `tfsdk:"enabled"`
+	ChannelIDs      types.Set     `tfsdk:"channel_ids"`
 }
 
 func NewMetricAlertRuleResource() resource.Resource { return &metricAlertRuleResource{} }
@@ -70,7 +72,7 @@ func (r *metricAlertRuleResource) Metadata(_ context.Context, req resource.Metad
 func (r *metricAlertRuleResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "A rule that watches a metric of one resource. It fires when the metric stays above `threshold` for `duration_minutes`, " +
-			"and the platform publishes an event when it starts and when it stops firing.\n\n" +
+			"and the platform publishes an event when it starts and when it stops firing. The channels in `channel_ids` are told too.\n\n" +
 			"| `kind` | `resource_id` | `metric` |\n| --- | --- | --- |\n" +
 			"| `APP` | app name | `CPU_PERCENT`, `MEMORY_PERCENT`, `ERROR_RATE_PERCENT`, `LATENCY_P95_SECONDS`, `RESTARTS` |\n" +
 			"| `VM` | `vmid` of the instance | `CPU_PERCENT`, `MEMORY_PERCENT` |\n" +
@@ -92,6 +94,9 @@ func (r *metricAlertRuleResource) Schema(_ context.Context, _ resource.SchemaReq
 				MarkdownDescription: "How long the metric has to stay above the threshold, 1 to 60 minutes. For `RESTARTS`, the time in which the restarts are counted."},
 			"enabled": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(true),
 				MarkdownDescription: "Set to `false` to keep the rule but stop evaluating it. Default `true`."},
+			"channel_ids": schema.SetAttribute{Optional: true, ElementType: types.StringType,
+				MarkdownDescription: "Ids of the channels (`rso_metric_alert_channel`) that are told when the rule starts and stops firing. " +
+					"Left out, channels chosen in the console are left alone; `[]` keeps the rule without any."},
 		},
 	}
 }
@@ -144,6 +149,30 @@ func (m *metricAlertRuleModel) input() platform.MetricAlertRuleInput {
 	}
 }
 
+// channels are the channels to send: nil leaves those of the rule as they are.
+// before is null unless the configuration named them until now.
+func (m *metricAlertRuleModel) channels(ctx context.Context, before types.Set, diags *diag.Diagnostics) []string {
+	if m.ChannelIDs.IsNull() && before.IsNull() {
+		return nil
+	}
+	ids := []string{}
+	if known(m.ChannelIDs) {
+		diags.Append(m.ChannelIDs.ElementsAs(ctx, &ids, false)...)
+	}
+	return ids
+}
+
+// readChannels takes over the channels of the rule, when the configuration
+// names them or the rule is being imported.
+func (m *metricAlertRuleModel) readChannels(ctx context.Context, a *platform.MetricAlertRule, importing bool, diags *diag.Diagnostics) {
+	if m.ChannelIDs.IsNull() && (!importing || len(a.ChannelIDs) == 0) {
+		return
+	}
+	ids, d := types.SetValueFrom(ctx, types.StringType, append([]string{}, a.ChannelIDs...))
+	diags.Append(d...)
+	m.ChannelIDs = ids
+}
+
 func (m *metricAlertRuleModel) set(a *platform.MetricAlertRule) {
 	m.ID, m.Name, m.Kind = types.StringValue(a.ID), types.StringValue(a.Name), types.StringValue(a.Kind)
 	m.ResourceID, m.Metric = types.StringValue(a.ResourceID), types.StringValue(a.Metric)
@@ -157,7 +186,12 @@ func (r *metricAlertRuleResource) Create(ctx context.Context, req resource.Creat
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	created, err := r.api.CreateMetricAlertRule(ctx, plan.input())
+	in := plan.input()
+	in.ChannelIDs = plan.channels(ctx, types.SetNull(types.StringType), &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	created, err := r.api.CreateMetricAlertRule(ctx, in)
 	if err != nil {
 		apiError(&resp.Diagnostics, "create the metric alert rule", err)
 		return
@@ -181,17 +215,21 @@ func (r *metricAlertRuleResource) Read(ctx context.Context, req resource.ReadReq
 		apiError(&resp.Diagnostics, "read the metric alert rule", err)
 		return
 	}
+	state.readChannels(ctx, rule, state.Name.IsNull(), &resp.Diagnostics)
 	state.set(rule)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
 func (r *metricAlertRuleResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var plan metricAlertRuleModel
+	var plan, state metricAlertRuleModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	in := plan.input()
+	in.ChannelIDs = plan.channels(ctx, state.ChannelIDs, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	updated, err := r.api.UpdateMetricAlertRule(ctx, plan.ID.ValueString(), plan.input())
+	updated, err := r.api.UpdateMetricAlertRule(ctx, plan.ID.ValueString(), in)
 	if err != nil {
 		apiError(&resp.Diagnostics, "update the metric alert rule", err)
 		return

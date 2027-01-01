@@ -6,6 +6,35 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.4.0 - 2027-01-01
+
+### Added
+
+- `rso_ai_api_key`: `monthly_token_limit`, which changes in place without a new
+  secret. A limit set in the console on a key Terraform manages shows in the
+  plan as removed.
+- `rso_ai_model_token_limit`: how many tokens a month the tenant may use of one
+  model; `0` switches the model off.
+- `rso_bucket_access`: lets an app, a worker or a scheduled job use buckets
+  without an access key.
+- `rso_bucket`: `versioning`, `public_read` with `public_url`,
+  `lifecycle_rules`, `cors_rules` and `object_lock`. What is left out is not
+  managed.
+- `rso_bucket_key`: `buckets`, for a key that reaches only some buckets.
+- `rso_app`: `visibility` with `internal_url`, `command`, `args`,
+  `readiness_probe` and `liveness_probe`. What is left out stays as it is.
+- `rso_postgres_pooler`: a connection pooler in front of a cluster.
+- `rso_postgres_cluster`: `major_version`, `version`, `read_only_host` and
+  `port`. Another major version is a new, empty cluster.
+- `rso_metric_alert_channel`: a webhook or email for alerts, and `channel_ids`
+  on `rso_metric_alert_rule`.
+- `rso_middleware`: `ip_allow_list`, `rate_limit`, `headers` and `compress`.
+- `rso_dns_record`: `SRV` and `CAA` records in a zone of your own.
+- `rso_instance`: `image_id`, to clone an image of the tenant. `template` is
+  now optional; exactly one of the two is needed.
+- `rso_marketplace_instance`: an app of the marketplace.
+- `rso_quota`: `default_limit` and `automatic_up_to`.
+
 ## 0.3.0 - 2026-12-25
 
 ### Added

@@ -51,3 +51,21 @@ resource "rso_middleware" "both" {
 		}},
 	})
 }
+
+func TestAccEdgeMiddleware(t *testing.T) {
+	newAccAPI(t)
+	steps := []resource.TestStep{{
+		Config: example(t, "edge-middleware"),
+		Check: resource.ComposeAggregateTestCheckFunc(
+			resource.TestCheckResourceAttr("rso_middleware.office_only", "type", "ipAllowList"),
+			resource.TestCheckResourceAttr("rso_middleware.slow_down", "type", "rateLimit"),
+			resource.TestCheckResourceAttr("rso_middleware.headers", "type", "headers"),
+			resource.TestCheckResourceAttr("rso_middleware.compress", "type", "compress"),
+		),
+	}}
+	for _, name := range []string{"office_only", "slow_down", "headers", "compress"} {
+		steps = append(steps, resource.TestStep{ResourceName: "rso_middleware." + name, ImportState: true, ImportStateVerify: true})
+	}
+	steps = append(steps, resource.TestStep{Config: example(t, "edge-middleware"), PlanOnly: true})
+	resource.Test(t, resource.TestCase{ProtoV6ProviderFactories: testAccProtoV6ProviderFactories, Steps: steps})
+}

@@ -184,6 +184,11 @@ func (p *rsoProvider) Resources(_ context.Context) []func() resource.Resource {
 		NewInstanceBackupScheduleResource,
 		NewInstanceVolumeResource,
 		NewMetricAlertRuleResource,
+		NewMetricAlertChannelResource,
+		NewAIModelTokenLimitResource,
+		NewBucketAccessResource,
+		NewPostgresPoolerResource,
+		NewMarketplaceInstanceResource,
 	}
 }
 

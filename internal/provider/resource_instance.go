@@ -33,6 +33,7 @@ type instanceModel struct {
 	VMID         types.Int64  `tfsdk:"vmid"`
 	Name         types.String `tfsdk:"name"`
 	Template     types.String `tfsdk:"template"`
+	ImageID      types.Int64  `tfsdk:"image_id"`
 	Description  types.String `tfsdk:"description"`
 	CPUs         types.Int64  `tfsdk:"cpus"`
 	MemoryMB     types.Int64  `tfsdk:"memory_mb"`
@@ -52,7 +53,7 @@ func (r *instanceResource) Metadata(_ context.Context, req resource.MetadataRequ
 func (r *instanceResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replaceStr := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "A virtual machine cloned from an OS template. CPU, memory and root disk can grow in place; " +
+		MarkdownDescription: "A virtual machine cloned from an OS template or from an image of the tenant. CPU, memory and root disk can grow in place; " +
 			"CPU and memory changes take effect at the next reboot. The root disk can only grow.",
 		Attributes: map[string]schema.Attribute{
 			"id":   schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
@@ -62,8 +63,13 @@ func (r *instanceResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				MarkdownDescription: "Hostname of the VM. Changing it creates a new VM.",
 			},
 			"template": schema.StringAttribute{
-				Required: true, PlanModifiers: replaceStr,
-				MarkdownDescription: "Id of the OS template to clone, from the `rso_instance_templates` data source. Changing it creates a new VM.",
+				Optional: true, PlanModifiers: replaceStr,
+				MarkdownDescription: "Id of the OS template to clone, from the `rso_instance_templates` data source. Set this or `image_id`. Changing it creates a new VM.",
+			},
+			"image_id": schema.Int64Attribute{
+				Optional: true, PlanModifiers: []planmodifier.Int64{int64planmodifier.RequiresReplace()},
+				MarkdownDescription: "Id of an image of the tenant to clone, as `rso image list` shows it. Images are made from an instance, in the console or with `rso image create`. " +
+					"The root disk is at least as large as the image's. Set this or `template`. Changing it creates a new VM.",
 			},
 			"description": schema.StringAttribute{Optional: true, PlanModifiers: replaceStr, MarkdownDescription: "Free-text description."},
 			"cpus":        schema.Int64Attribute{Required: true, MarkdownDescription: "Number of vCPUs."},
@@ -92,6 +98,18 @@ func (r *instanceResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 
 func (r *instanceResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
 	r.api = apiClient(req.ProviderData, &resp.Diagnostics)
+}
+
+// ValidateConfig refuses an instance with nothing to clone, or two things.
+func (r *instanceResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var cfg instanceModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &cfg)...)
+	if resp.Diagnostics.HasError() || cfg.Template.IsUnknown() || cfg.ImageID.IsUnknown() {
+		return
+	}
+	if cfg.Template.IsNull() == cfg.ImageID.IsNull() {
+		resp.Diagnostics.AddAttributeError(path.Root("template"), "Nothing to clone, or two things", "Set exactly one of template and image_id.")
+	}
 }
 
 func (r *instanceResource) get(ctx context.Context, id int64) (*platform.Instance, error) {
@@ -137,6 +155,7 @@ func (r *instanceResource) Create(ctx context.Context, req resource.CreateReques
 	}
 	input := platform.CreateInstanceInput{
 		Template:    plan.Template.ValueString(),
+		ImageID:     int(plan.ImageID.ValueInt64()),
 		Name:        plan.Name.ValueString(),
 		CPUs:        int(plan.CPUs.ValueInt64()),
 		MemoryMB:    int(plan.MemoryMB.ValueInt64()),

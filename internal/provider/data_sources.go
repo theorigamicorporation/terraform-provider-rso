@@ -89,6 +89,8 @@ type quotaModel struct {
 	Used      types.Map `tfsdk:"used"`
 	Limit     types.Map `tfsdk:"limit"`
 	Remaining types.Map `tfsdk:"remaining"`
+	Default   types.Map `tfsdk:"default_limit"`
+	Automatic types.Map `tfsdk:"automatic_up_to"`
 }
 
 func NewQuotaDataSource() datasource.DataSource { return &quotaDataSource{} }
@@ -102,9 +104,13 @@ func (d *quotaDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, 
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "The tenant's current usage against its quotas.",
 		Attributes: map[string]schema.Attribute{
-			"used":      schema.MapAttribute{Computed: true, ElementType: types.Float64Type, MarkdownDescription: "Current usage." + desc},
-			"limit":     schema.MapAttribute{Computed: true, ElementType: types.Float64Type, MarkdownDescription: "Limit." + desc},
-			"remaining": schema.MapAttribute{Computed: true, ElementType: types.Float64Type, MarkdownDescription: "Limit minus usage, never negative." + desc},
+			"used":          schema.MapAttribute{Computed: true, ElementType: types.Float64Type, MarkdownDescription: "Current usage." + desc},
+			"limit":         schema.MapAttribute{Computed: true, ElementType: types.Float64Type, MarkdownDescription: "Limit." + desc},
+			"remaining":     schema.MapAttribute{Computed: true, ElementType: types.Float64Type, MarkdownDescription: "Limit minus usage, never negative." + desc},
+			"default_limit": schema.MapAttribute{Computed: true, ElementType: types.Float64Type, MarkdownDescription: "What a tenant without a limit of its own has." + desc},
+			"automatic_up_to": schema.MapAttribute{Computed: true, ElementType: types.Float64Type,
+				MarkdownDescription: "The highest limit that is set at once when it is asked for in the console or with `rso quota request`. " +
+					"A quota whose every raise waits for approval is left out." + desc},
 		},
 	}
 }
@@ -120,6 +126,7 @@ func (d *quotaDataSource) Read(ctx context.Context, _ datasource.ReadRequest, re
 		return
 	}
 	used, limit, remaining := map[string]attr.Value{}, map[string]attr.Value{}, map[string]attr.Value{}
+	standard, automatic := map[string]attr.Value{}, map[string]attr.Value{}
 	for _, q := range quota {
 		used[q.Name] = types.Float64Value(q.Used)
 		limit[q.Name] = types.Float64Value(q.Limit)
@@ -128,6 +135,10 @@ func (d *quotaDataSource) Read(ctx context.Context, _ datasource.ReadRequest, re
 			left = 0
 		}
 		remaining[q.Name] = types.Float64Value(left)
+		standard[q.Name] = types.Float64Value(q.DefaultLimit)
+		if q.AutomaticUpTo != nil {
+			automatic[q.Name] = types.Float64Value(*q.AutomaticUpTo)
+		}
 	}
 	var model quotaModel
 	var diags diag.Diagnostics
@@ -136,6 +147,10 @@ func (d *quotaDataSource) Read(ctx context.Context, _ datasource.ReadRequest, re
 	model.Limit, diags = types.MapValue(types.Float64Type, limit)
 	resp.Diagnostics.Append(diags...)
 	model.Remaining, diags = types.MapValue(types.Float64Type, remaining)
+	resp.Diagnostics.Append(diags...)
+	model.Default, diags = types.MapValue(types.Float64Type, standard)
+	resp.Diagnostics.Append(diags...)
+	model.Automatic, diags = types.MapValue(types.Float64Type, automatic)
 	resp.Diagnostics.Append(diags...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
 }

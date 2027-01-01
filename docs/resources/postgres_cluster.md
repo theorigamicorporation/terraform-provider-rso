@@ -43,6 +43,7 @@ output "postgres_host" {
 - `cpu_limit` (String) CPU limit per instance, e.g. `1`.
 - `cpu_request` (String) CPU request per instance, e.g. `250m`.
 - `instances` (Number) Number of instances (1 primary + replicas). Default `1`.
+- `major_version` (Number) Major version of PostgreSQL, such as `18`. Omit for the platform's default. The version of a cluster cannot be changed: **changing it destroys the cluster with its data and creates an empty one.** To move to another version, create a second cluster and copy the data.
 - `memory_limit` (String) Memory limit per instance, e.g. `1Gi`.
 - `memory_request` (String) Memory request per instance, e.g. `512Mi`.
 
@@ -51,6 +52,9 @@ output "postgres_host" {
 - `host` (String) In-cluster host name of the read-write service.
 - `id` (String) The ID of this resource.
 - `phase` (String) Cluster phase reported by the operator.
+- `port` (Number) Port of both hosts.
+- `read_only_host` (String) In-cluster host name of the replicas, for reading. Null for a cluster of one instance.
+- `version` (String) The release the cluster runs, such as `18.7`. Null while it is not known, shortly after the create.
 
 ## Import
 

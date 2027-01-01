@@ -3,7 +3,7 @@
 page_title: "rso_metric_alert_rule Resource - rso"
 subcategory: ""
 description: |-
-  A rule that watches a metric of one resource. It fires when the metric stays above threshold for duration_minutes, and the platform publishes an event when it starts and when it stops firing.
+  A rule that watches a metric of one resource. It fires when the metric stays above threshold for duration_minutes, and the platform publishes an event when it starts and when it stops firing. The channels in channel_ids are told too.
   | `kind` | `resource_id` | `metric` |
   | --- | --- | --- |
   | `APP` | app name | `CPU_PERCENT`, `MEMORY_PERCENT`, `ERROR_RATE_PERCENT`, `LATENCY_P95_SECONDS`, `RESTARTS` |
@@ -15,7 +15,7 @@ description: |-
 
 # rso_metric_alert_rule (Resource)
 
-A rule that watches a metric of one resource. It fires when the metric stays above `threshold` for `duration_minutes`, and the platform publishes an event when it starts and when it stops firing.
+A rule that watches a metric of one resource. It fires when the metric stays above `threshold` for `duration_minutes`, and the platform publishes an event when it starts and when it stops firing. The channels in `channel_ids` are told too.
 
 | `kind` | `resource_id` | `metric` |
 | --- | --- | --- |
@@ -62,6 +62,7 @@ resource "rso_metric_alert_rule" "disk" {
 
 ### Optional
 
+- `channel_ids` (Set of String) Ids of the channels (`rso_metric_alert_channel`) that are told when the rule starts and stops firing. Left out, channels chosen in the console are left alone; `[]` keeps the rule without any.
 - `enabled` (Boolean) Set to `false` to keep the rule but stop evaluating it. Default `true`.
 
 ### Read-Only

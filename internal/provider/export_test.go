@@ -15,4 +15,5 @@ func init() {
 	workerPollInterval = 20 * time.Millisecond
 	cachePollInterval = 20 * time.Millisecond
 	tenantPollInterval = 20 * time.Millisecond
+	marketplacePollInterval = 20 * time.Millisecond
 }

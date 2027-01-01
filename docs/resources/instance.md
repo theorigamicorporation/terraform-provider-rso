@@ -3,12 +3,12 @@
 page_title: "rso_instance Resource - rso"
 subcategory: ""
 description: |-
-  A virtual machine cloned from an OS template. CPU, memory and root disk can grow in place; CPU and memory changes take effect at the next reboot. The root disk can only grow.
+  A virtual machine cloned from an OS template or from an image of the tenant. CPU, memory and root disk can grow in place; CPU and memory changes take effect at the next reboot. The root disk can only grow.
 ---
 
 # rso_instance (Resource)
 
-A virtual machine cloned from an OS template. CPU, memory and root disk can grow in place; CPU and memory changes take effect at the next reboot. The root disk can only grow.
+A virtual machine cloned from an OS template or from an image of the tenant. CPU, memory and root disk can grow in place; CPU and memory changes take effect at the next reboot. The root disk can only grow.
 
 ## Example Usage
 
@@ -50,15 +50,16 @@ output "instance_vmid" {
 - `cpus` (Number) Number of vCPUs.
 - `memory_mb` (Number) Memory in MiB, e.g. `4096`.
 - `name` (String) Hostname of the VM. Changing it creates a new VM.
-- `template` (String) Id of the OS template to clone, from the `rso_instance_templates` data source. Changing it creates a new VM.
 
 ### Optional
 
 - `description` (String) Free-text description.
+- `image_id` (Number) Id of an image of the tenant to clone, as `rso image list` shows it. Images are made from an instance, in the console or with `rso image create`. The root disk is at least as large as the image's. Set this or `template`. Changing it creates a new VM.
 - `password` (String, Sensitive) Password for the default user through cloud-init. Prefer `ssh_public_key`.
 - `root_disk_gb` (Number) Root disk size in GiB. Default `20`. Can only grow.
 - `ssh_key_ids` (List of String) Ids of keys from the tenant's SSH key store (`rso_ssh_key`) to install for the default user. Changing the list creates a new instance.
 - `ssh_public_key` (String) SSH public key installed for the default user through cloud-init. Can be combined with `ssh_key_ids`.
+- `template` (String) Id of the OS template to clone, from the `rso_instance_templates` data source. Set this or `image_id`. Changing it creates a new VM.
 
 ### Read-Only
 

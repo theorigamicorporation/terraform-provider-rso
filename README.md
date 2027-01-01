@@ -148,9 +148,11 @@ Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a re
 | --- | --- |
 | `rso_postgres_cluster` | managed PostgreSQL, primary plus replicas |
 | `rso_postgres_database` | additional database in a cluster |
+| `rso_postgres_pooler` | connection pooler in front of a cluster |
 | `rso_cache` | managed Valkey cache, with or without its data kept on a disk |
-| `rso_bucket` | S3-compatible object storage bucket |
-| `rso_bucket_key` | S3 access key for the tenant's buckets |
+| `rso_bucket` | S3-compatible object storage bucket, with versioning, lifecycle and CORS rules, public read and object lock |
+| `rso_bucket_key` | S3 access key for the tenant's buckets, or for some of them |
+| `rso_bucket_access` | lets an app, worker or scheduled job use buckets without a key |
 | `rso_bucket_notification` | message to a queue or topic when objects are created or removed |
 | `rso_docker_registry` | private container registry |
 | `rso_secret` | secret for the tenant's workloads |
@@ -169,7 +171,7 @@ Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a re
 | --- | --- |
 | `rso_external_service` | backend address and ports at the public edge |
 | `rso_ingress_route` | public HTTP(S) route to an external service, with a certificate |
-| `rso_middleware` | password, redirect or path rewrite in front of an ingress route |
+| `rso_middleware` | password, redirect, path rewrite, allow list, rate limit, headers or compression in front of an ingress route |
 | `rso_dns_record` | DNS record in a zone of the tenant |
 | `rso_domain` | domain of your own, with the TXT record that proves it |
 | `rso_domain_verification` | waits until the platform has seen that TXT record |
@@ -186,10 +188,16 @@ Optional: `RSO_REGION`, `RSO_API_URL`, `RSO_TOKEN_URL`, `RSO_CLIENT_ID`, or a re
 | Monitoring | |
 | --- | --- |
 | `rso_metric_alert_rule` | fires when a metric of an app, instance, database or volume stays above a threshold |
+| `rso_metric_alert_channel` | webhook or email that alert rules are announced to |
 
 | AI | |
 | --- | --- |
-| `rso_ai_api_key` | static key for the inference API, optionally limited to some models and with an expiry |
+| `rso_ai_api_key` | static key for the inference API, optionally limited to some models and to tokens a month, and with an expiry |
+| `rso_ai_model_token_limit` | tokens a month the tenant may use of one model |
+
+| Marketplace | |
+| --- | --- |
+| `rso_marketplace_instance` | app of the marketplace, run and updated by the platform |
 
 | Data source | |
 | --- | --- |

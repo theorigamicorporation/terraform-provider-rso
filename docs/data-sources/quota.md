@@ -36,6 +36,8 @@ output "small_vm_monthly" {
 
 ### Read-Only
 
+- `automatic_up_to` (Map of Number) The highest limit that is set at once when it is asked for in the console or with `rso quota request`. A quota whose every raise waits for approval is left out. Keys include `vcpu`, `ramGb`, `diskGb`, `vms`, `apps`, `pgClusters`, `buckets`.
+- `default_limit` (Map of Number) What a tenant without a limit of its own has. Keys include `vcpu`, `ramGb`, `diskGb`, `vms`, `apps`, `pgClusters`, `buckets`.
 - `limit` (Map of Number) Limit. Keys include `vcpu`, `ramGb`, `diskGb`, `vms`, `apps`, `pgClusters`, `buckets`.
 - `remaining` (Map of Number) Limit minus usage, never negative. Keys include `vcpu`, `ramGb`, `diskGb`, `vms`, `apps`, `pgClusters`, `buckets`.
 - `used` (Map of Number) Current usage. Keys include `vcpu`, `ramGb`, `diskGb`, `vms`, `apps`, `pgClusters`, `buckets`.
