@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.5.0 - 2027-01-02
+
 ### Added
 
 - `rso_exposed_host`: `target.app` publishes an app under another name, also one
