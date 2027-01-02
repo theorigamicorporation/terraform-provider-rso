@@ -475,12 +475,20 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		s.nextVMID++
 		id := s.nextVMID
+		if s.LoseInstances {
+			data(w, map[string]any{"createInstance": "task-lost"})
+			return
+		}
 		s.VMs[id] = map[string]any{"name": input["name"], "cores": input["cpus"], "memory": input["memory"], "status": "running", "sshKeyIds": ids, "image": input["imageVmid"]}
 		task := fmt.Sprintf("task-%d", id)
 		s.Tasks[task] = id
 		data(w, map[string]any{"createInstance": task})
 	case has("taskProgress"):
 		id := s.Tasks[str(v, "id")]
+		if s.ForgetTasks {
+			data(w, map[string]any{"taskProgress": nil})
+			return
+		}
 		data(w, map[string]any{"taskProgress": map[string]any{
 			"taskId": str(v, "id"), "status": "COMPLETED", "progress": 100,
 			"result": fmt.Sprintf(`{"vmid":%d}`, id),
