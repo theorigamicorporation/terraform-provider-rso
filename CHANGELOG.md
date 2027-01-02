@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+## 0.4.1 - 2027-01-02
+
 ### Fixed
 
 - `rso_instance`: when the platform no longer knows the task that creates an
