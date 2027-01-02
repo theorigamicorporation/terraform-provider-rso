@@ -1,4 +1,10 @@
-# A host under a verified domain of your own.
+# An app under a name of your own.
+resource "rso_exposed_host" "www" {
+  host   = "www.${rso_domain_verification.own.domain}"
+  target = { app = rso_app.web.name }
+}
+
+# An address in the tenant's network, under a verified domain of your own.
 resource "rso_exposed_host" "shop" {
   host = "shop.${rso_domain_verification.own.domain}"
 

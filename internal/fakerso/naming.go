@@ -20,6 +20,12 @@ type naming struct {
 	Zones map[string]map[string]any
 	// Exposures maps a published host to its state.
 	Exposures map[string]map[string]any
+	// HostDNS says which hosts of a domain of the tenant's own point at the
+	// platform; HostRefused is why what is published from
+	// now on cannot be put in place, which a host keeps until it is published
+	// again.
+	HostDNS     map[string]bool
+	HostRefused string
 	// DomainMisses is how many checks of a domain answer "not found yet"
 	// before its TXT record is seen, the way a new record takes a while to
 	// reach public resolvers.
@@ -39,7 +45,7 @@ type naming struct {
 func newNaming() naming {
 	return naming{
 		Domains: map[string]map[string]any{}, Zones: map[string]map[string]any{}, Exposures: map[string]map[string]any{},
-		DomainMisses: 1, domainChecks: map[string]int{}, pendingLeft: map[string]int{},
+		HostDNS: map[string]bool{}, DomainMisses: 1, domainChecks: map[string]int{}, pendingLeft: map[string]int{},
 	}
 }
 
@@ -92,12 +98,18 @@ func (s *Server) exposureJSON(e map[string]any, tenant string) map[string]any {
 		"host": host, "namespace": tenant, "status": e["status"], "tls": e["tls"], "target": e["target"],
 		"targetOutOfRange": false, "proxied": nil, "replacedRecords": []any{}, "managedByPlatform": false,
 		"basicAuthUser": e["basicAuthUser"], "createdAt": fakeTime, "createdBy": "test", "updatedAt": fakeTime,
-		"domain": nil, "domainVerified": nil, "dnsManaged": true, "dnsTarget": []string{},
+		"domain": nil, "domainVerified": nil, "dnsManaged": true, "dnsTarget": []string{}, "waitingForDns": false, "pendingReason": nil,
+	}
+	if reason := strOf(e, "refused"); reason != "" {
+		out["status"], out["pendingReason"] = "PENDING", reason
 	}
 	if domain := s.ownDomain(host); domain != "" {
 		out["domain"], out["domainVerified"] = domain, true
 		if zone := s.ownZone(host); zone == nil || zone["status"] != "ACTIVE" {
 			out["dnsManaged"], out["dnsTarget"] = false, []string{fakeEdge}
+			if !s.HostDNS[host] && e["tls"] != "NONE" {
+				out["status"], out["waitingForDns"] = "PENDING", true
+			}
 		}
 	}
 	return out
@@ -254,7 +266,18 @@ func (s *Server) handleNaming(w http.ResponseWriter, has func(string) bool, v, i
 		known, exists := s.Exposures[host]
 		had, _ := known["target"].(map[string]any) // the target the host has, if any
 		skip, says := target["insecureSkipVerify"].(bool)
+		toApp, refused := strOf(target, "app"), ""
+		if toApp != "" {
+			if len(target) != 1 {
+				refused = "Give an app, or an address with its port and scheme"
+			} else if in, there := s.Apps[toApp]; !there || in["visibility"] == "PRIVATE" {
+				refused = "There is no public app " + toApp
+			}
+			target, skip, says = map[string]any{"address": toApp + "." + tenant + ".example.test", "port": 443, "scheme": "HTTPS"}, false, true
+		}
 		switch {
+		case refused != "":
+			fieldError(w, "target.app", refused)
 		case off("Publishing hostnames is"):
 		case !plainName(host):
 			gqlError(w, "BAD_USER_INPUT", "Give a plain domain name in lower case, such as shop.example.com")
@@ -277,9 +300,12 @@ func (s *Server) handleNaming(w http.ResponseWriter, has func(string) bool, v, i
 			}
 			known["target"] = map[string]any{
 				"address": target["address"], "port": target["port"], "scheme": target["scheme"],
-				"insecureSkipVerify": target["scheme"] == "HTTPS" && skip,
+				"insecureSkipVerify": target["scheme"] == "HTTPS" && skip, "app": nil,
 			}
-			known["tls"] = "AUTO"
+			if toApp != "" {
+				known["target"].(map[string]any)["app"] = toApp //nolint:forcetypeassert // made above
+			}
+			known["tls"], known["refused"] = "AUTO", s.HostRefused
 			if tls := strOf(input, "tls"); tls != "" {
 				known["tls"] = tls
 			}

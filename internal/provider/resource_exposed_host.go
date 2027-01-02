@@ -6,6 +6,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
@@ -31,6 +32,7 @@ var (
 type exposedHostResource struct{ api *platform.Client }
 
 type exposedHostTargetModel struct {
+	App                types.String `tfsdk:"app"`
 	Address            types.String `tfsdk:"address"`
 	Port               types.Int64  `tfsdk:"port"`
 	Scheme             types.String `tfsdk:"scheme"`
@@ -52,6 +54,9 @@ type exposedHostModel struct {
 	DNSManaged types.Bool                 `tfsdk:"dns_managed"`
 	DNSTarget  types.List                 `tfsdk:"dns_target"`
 	Domain     types.String               `tfsdk:"domain"`
+
+	WaitingForDNS types.Bool   `tfsdk:"waiting_for_dns"`
+	PendingReason types.String `tfsdk:"pending_reason"`
 }
 
 func NewExposedHostResource() resource.Resource { return &exposedHostResource{} }
@@ -62,9 +67,9 @@ func (r *exposedHostResource) Metadata(_ context.Context, req resource.MetadataR
 
 func (r *exposedHostResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "A host name that is reachable from the internet, and the address in the tenant's private network its traffic goes to. " +
+		MarkdownDescription: "A host name that is reachable from the internet, and the app or the address in the tenant's private network its traffic goes to. " +
 			"The platform routes the host, obtains and renews its certificate and, for a name under the tenant's platform domain or in an active zone of its own (`rso_dns_zone`), keeps its DNS record. " +
-			"For a host of a verified domain (`rso_domain_verification`) whose DNS is hosted elsewhere, point the host at `dns_target` yourself. " +
+			"For a host of a verified domain (`rso_domain_verification`) whose DNS is hosted elsewhere, point the host at `dns_target` yourself: the host becomes active once the platform has seen that, and the apply does not wait for it. " +
 			"A host has one holder: a name somebody else published is refused.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}, MarkdownDescription: "The host name."},
@@ -74,11 +79,14 @@ func (r *exposedHostResource) Schema(_ context.Context, _ resource.SchemaRequest
 			},
 			"target": schema.SingleNestedAttribute{
 				Required:            true,
-				MarkdownDescription: "Where the host's traffic goes. It can be changed in place.",
+				MarkdownDescription: "Where the host's traffic goes: to an `app`, or to an `address` with its `port` and `scheme`. It can be changed in place.",
 				Attributes: map[string]schema.Attribute{
-					"address": schema.StringAttribute{Required: true, MarkdownDescription: "An IPv4 address in the tenant's own private network, for example an instance or a load balancer."},
-					"port":    schema.Int64Attribute{Required: true, MarkdownDescription: "Port of the target, 1 to 65535."},
-					"scheme":  schema.StringAttribute{Required: true, MarkdownDescription: "How the platform talks to the target: `HTTP` or `HTTPS`."},
+					"app": schema.StringAttribute{Optional: true,
+						MarkdownDescription: "Name of an app (`rso_app.web.name`), which has to be public. It keeps its own URL. The app finds its own name in the `Host` header, and the one the visitor used in `X-Forwarded-Host`. " +
+							"The other arguments of the block are then left out, and show the app's own address."},
+					"address": schema.StringAttribute{Optional: true, Computed: true, MarkdownDescription: "An IPv4 address in the tenant's own private network, for example an instance or a load balancer."},
+					"port":    schema.Int64Attribute{Optional: true, Computed: true, MarkdownDescription: "Port of the target, 1 to 65535."},
+					"scheme":  schema.StringAttribute{Optional: true, Computed: true, MarkdownDescription: "How the platform talks to the target: `HTTP` or `HTTPS`."},
 					"insecure_skip_verify": schema.BoolAttribute{
 						Optional: true, Computed: true,
 						MarkdownDescription: "For an `HTTPS` target: `true` accepts whatever certificate the target presents (self-signed, or for another name), the usual case for an address inside your network; " +
@@ -108,6 +116,12 @@ func (r *exposedHostResource) Schema(_ context.Context, _ resource.SchemaRequest
 				MarkdownDescription: "For a host whose DNS record you keep yourself: what to point it at, a host name for a CNAME record or addresses for A records. Empty when the platform keeps the record.",
 			},
 			"domain": schema.StringAttribute{Computed: true, MarkdownDescription: "The domain of the tenant's own the host is under, if any."},
+			"waiting_for_dns": schema.BoolAttribute{
+				Computed: true,
+				MarkdownDescription: "Whether the host waits until its name points at `dns_target` and at nothing else: no other address records, no proxy in front. " +
+					"The platform looks for it by itself and then obtains the certificate.",
+			},
+			"pending_reason": schema.StringAttribute{Computed: true, MarkdownDescription: "Why a host that is `PENDING` does not become active until it is published again, which the next apply does; null otherwise."},
 		},
 	}
 }
@@ -136,6 +150,20 @@ func (r *exposedHostResource) ValidateConfig(ctx context.Context, req resource.V
 	}
 	checkHostName(&resp.Diagnostics, "host", cfg.Host)
 	oneOf(&resp.Diagnostics, path.Root("tls"), cfg.TLS, platform.ExposureTLSAuto, platform.ExposureTLSNone)
+	if t := cfg.Target; t != nil && !t.App.IsUnknown() {
+		at := path.Root("target")
+		for name, value := range map[string]attr.Value{"address": t.Address, "port": t.Port, "scheme": t.Scheme} {
+			switch {
+			case t.App.IsNull() && value.IsNull():
+				resp.Diagnostics.AddAttributeError(at, "Target not complete", "Set app, or address, port and scheme: "+name+" is missing.")
+			case !t.App.IsNull() && !value.IsNull():
+				resp.Diagnostics.AddAttributeError(at.AtName(name), "Two targets", "With app, leave "+name+" out.")
+			}
+		}
+		if !t.App.IsNull() && !t.InsecureSkipVerify.IsNull() {
+			resp.Diagnostics.AddAttributeError(at.AtName("insecure_skip_verify"), "Two targets", "With app, leave insecure_skip_verify out.")
+		}
+	}
 	if cfg.Target != nil {
 		oneOf(&resp.Diagnostics, path.Root("target").AtName("scheme"), cfg.Target.Scheme, platform.ExposureHTTP, platform.ExposureHTTPS)
 		if cfg.Target.Scheme.ValueString() == platform.ExposureHTTP && cfg.Target.InsecureSkipVerify.ValueBool() {
@@ -145,6 +173,21 @@ func (r *exposedHostResource) ValidateConfig(ctx context.Context, req resource.V
 	}
 }
 
+// ModifyPlan publishes a host again that the platform gave up. The platform
+// shows the change it could not make, so nothing else would differ.
+func (r *exposedHostResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+		return
+	}
+	var reason types.String
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("pending_reason"), &reason)...)
+	if reason.IsNull() {
+		return
+	}
+	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("status"), types.StringUnknown())...)
+	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("pending_reason"), types.StringUnknown())...)
+}
+
 // input builds the request. Whether an HTTPS target's certificate is checked
 // is only sent when the configuration says so: left out, a host keeps its
 // setting, and the platform asks a new HTTPS host to choose.
@@ -152,7 +195,7 @@ func (m *exposedHostModel) input(configured *exposedHostModel, hadBasicAuth bool
 	in := platform.ExposeHostInput{
 		Host: m.Host.ValueString(),
 		Target: platform.ExposureTarget{
-			Address: m.Target.Address.ValueString(), Port: int(m.Target.Port.ValueInt64()), Scheme: m.Target.Scheme.ValueString(),
+			App: m.Target.App.ValueString(), Address: m.Target.Address.ValueString(), Port: int(m.Target.Port.ValueInt64()), Scheme: m.Target.Scheme.ValueString(),
 		},
 		TLS: m.TLS.ValueString(),
 	}
@@ -183,6 +226,7 @@ func (m *exposedHostModel) set(a *platform.Exposure) {
 	}
 	m.DNSTarget = types.ListValueMust(types.StringType, targets)
 	m.Domain = types.StringPointerValue(a.Domain)
+	m.WaitingForDNS, m.PendingReason = types.BoolValue(a.WaitingForDNS), types.StringPointerValue(a.PendingReason)
 	m.Target = nil
 	if a.Target != nil {
 		skip := false
@@ -190,7 +234,7 @@ func (m *exposedHostModel) set(a *platform.Exposure) {
 			skip = *a.Target.InsecureSkipVerify
 		}
 		m.Target = &exposedHostTargetModel{
-			Address: types.StringValue(a.Target.Address), Port: types.Int64Value(int64(a.Target.Port)),
+			App: stringOrNull(a.Target.App), Address: types.StringValue(a.Target.Address), Port: types.Int64Value(int64(a.Target.Port)),
 			Scheme: types.StringValue(a.Target.Scheme), InsecureSkipVerify: types.BoolValue(skip),
 		}
 	}
@@ -204,10 +248,15 @@ func (m *exposedHostModel) set(a *platform.Exposure) {
 
 // settle waits for a host that was accepted but is not in place yet. A host
 // that is still pending afterwards is kept, with a warning: the platform
-// goes on trying.
+// goes on trying. One that waits for its DNS is not waited for: the record may
+// be made from dns_target, later in the same apply. One the platform gave up is
+// an error.
 func (r *exposedHostResource) settle(ctx context.Context, exposure *platform.Exposure, diags *diag.Diagnostics) *platform.Exposure {
 	deadline := time.Now().Add(exposureWait)
-	for exposure.Status == platform.ExposurePending && time.Now().Before(deadline) {
+	working := func() bool {
+		return exposure.Status == platform.ExposurePending && !exposure.WaitingForDNS && exposure.PendingReason == nil
+	}
+	for working() && time.Now().Before(deadline) {
 		if err := sleep(ctx, exposurePollInterval); err != nil {
 			break
 		}
@@ -218,7 +267,15 @@ func (r *exposedHostResource) settle(ctx context.Context, exposure *platform.Exp
 		}
 		exposure = next
 	}
-	if exposure.Status == platform.ExposurePending {
+	switch {
+	case exposure.Status != platform.ExposurePending:
+	case exposure.PendingReason != nil:
+		diags.AddError("Host not published", fmt.Sprintf("%s was accepted, but the platform could not put it in place: %s", exposure.Host, *exposure.PendingReason))
+	case exposure.WaitingForDNS:
+		diags.AddWarning("Host waits for its DNS", fmt.Sprintf(
+			"%s becomes active once it points at %s and at nothing else, without a proxy in front. The platform looks for that by itself. "+
+				"If this configuration makes the record, nothing is left to do.", exposure.Host, strings.Join(exposure.DNSTarget, ", ")))
+	default:
 		diags.AddWarning("Host is still being published", fmt.Sprintf(
 			"%s was accepted but is not in place after %s. The platform keeps trying; run plan again to see its status.", exposure.Host, exposureWait))
 	}
@@ -277,7 +334,11 @@ func (r *exposedHostResource) Update(ctx context.Context, req resource.UpdateReq
 		apiError(&resp.Diagnostics, "change the published host", err)
 		return
 	}
-	plan.set(r.settle(ctx, exposure, &resp.Diagnostics))
+	settled := r.settle(ctx, exposure, &resp.Diagnostics)
+	if settled.PendingReason != nil {
+		return // the next plan finds the reason and publishes the host again
+	}
+	plan.set(settled)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
