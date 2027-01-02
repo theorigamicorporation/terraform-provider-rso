@@ -6,6 +6,19 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+### Added
+
+- `rso_exposed_host`: `target.app` publishes an app under another name, also one
+  of your own domain. `waiting_for_dns` and `pending_reason` say why a host is
+  not active yet.
+
+### Changed
+
+- `rso_exposed_host`: the apply no longer waits for a host whose DNS is hosted
+  elsewhere and does not point at the platform yet, so that one apply can make
+  the record from `dns_target`. A host the platform could not put in place is
+  an error, not a warning.
+
 ## 0.4.1 - 2027-01-02
 
 ### Fixed

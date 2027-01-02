@@ -3,17 +3,23 @@
 page_title: "rso_exposed_host Resource - rso"
 subcategory: ""
 description: |-
-  A host name that is reachable from the internet, and the address in the tenant's private network its traffic goes to. The platform routes the host, obtains and renews its certificate and, for a name under the tenant's platform domain or in an active zone of its own (rso_dns_zone), keeps its DNS record. For a host of a verified domain (rso_domain_verification) whose DNS is hosted elsewhere, point the host at dns_target yourself. A host has one holder: a name somebody else published is refused.
+  A host name that is reachable from the internet, and the app or the address in the tenant's private network its traffic goes to. The platform routes the host, obtains and renews its certificate and, for a name under the tenant's platform domain or in an active zone of its own (rso_dns_zone), keeps its DNS record. For a host of a verified domain (rso_domain_verification) whose DNS is hosted elsewhere, point the host at dns_target yourself: the host becomes active once the platform has seen that, and the apply does not wait for it. A host has one holder: a name somebody else published is refused.
 ---
 
 # rso_exposed_host (Resource)
 
-A host name that is reachable from the internet, and the address in the tenant's private network its traffic goes to. The platform routes the host, obtains and renews its certificate and, for a name under the tenant's platform domain or in an active zone of its own (`rso_dns_zone`), keeps its DNS record. For a host of a verified domain (`rso_domain_verification`) whose DNS is hosted elsewhere, point the host at `dns_target` yourself. A host has one holder: a name somebody else published is refused.
+A host name that is reachable from the internet, and the app or the address in the tenant's private network its traffic goes to. The platform routes the host, obtains and renews its certificate and, for a name under the tenant's platform domain or in an active zone of its own (`rso_dns_zone`), keeps its DNS record. For a host of a verified domain (`rso_domain_verification`) whose DNS is hosted elsewhere, point the host at `dns_target` yourself: the host becomes active once the platform has seen that, and the apply does not wait for it. A host has one holder: a name somebody else published is refused.
 
 ## Example Usage
 
 ```terraform
-# A host under a verified domain of your own.
+# An app under a name of your own.
+resource "rso_exposed_host" "www" {
+  host   = "www.${rso_domain_verification.own.domain}"
+  target = { app = rso_app.web.name }
+}
+
+# An address in the tenant's network, under a verified domain of your own.
 resource "rso_exposed_host" "shop" {
   host = "shop.${rso_domain_verification.own.domain}"
 
@@ -53,7 +59,7 @@ resource "rso_exposed_host" "admin" {
 ### Required
 
 - `host` (String) The full host name in lower case without a trailing dot: a name under the tenant's platform domain, or at or below a verified domain of its own. Changing it publishes another host.
-- `target` (Attributes) Where the host's traffic goes. It can be changed in place. (see [below for nested schema](#nestedatt--target))
+- `target` (Attributes) Where the host's traffic goes: to an `app`, or to an `address` with its `port` and `scheme`. It can be changed in place. (see [below for nested schema](#nestedatt--target))
 
 ### Optional
 
@@ -66,20 +72,20 @@ resource "rso_exposed_host" "admin" {
 - `dns_target` (List of String) For a host whose DNS record you keep yourself: what to point it at, a host name for a CNAME record or addresses for A records. Empty when the platform keeps the record.
 - `domain` (String) The domain of the tenant's own the host is under, if any.
 - `id` (String) The host name.
+- `pending_reason` (String) Why a host that is `PENDING` does not become active until it is published again, which the next apply does; null otherwise.
 - `status` (String) `ACTIVE`, or `PENDING` while a change is being put in place.
+- `waiting_for_dns` (Boolean) Whether the host waits until its name points at `dns_target` and at nothing else: no other address records, no proxy in front. The platform looks for it by itself and then obtains the certificate.
 
 <a id="nestedatt--target"></a>
 ### Nested Schema for `target`
 
-Required:
-
-- `address` (String) An IPv4 address in the tenant's own private network, for example an instance or a load balancer.
-- `port` (Number) Port of the target, 1 to 65535.
-- `scheme` (String) How the platform talks to the target: `HTTP` or `HTTPS`.
-
 Optional:
 
+- `address` (String) An IPv4 address in the tenant's own private network, for example an instance or a load balancer.
+- `app` (String) Name of an app (`rso_app.web.name`), which has to be public. It keeps its own URL. The app finds its own name in the `Host` header, and the one the visitor used in `X-Forwarded-Host`. The other arguments of the block are then left out, and show the app's own address.
 - `insecure_skip_verify` (Boolean) For an `HTTPS` target: `true` accepts whatever certificate the target presents (self-signed, or for another name), the usual case for an address inside your network; `false` verifies it against the public authorities. A new host with an `HTTPS` target has to say; left out later, the host keeps the setting it has. Ignored for `HTTP`.
+- `port` (Number) Port of the target, 1 to 65535.
+- `scheme` (String) How the platform talks to the target: `HTTP` or `HTTPS`.
 
 
 <a id="nestedatt--basic_auth"></a>
