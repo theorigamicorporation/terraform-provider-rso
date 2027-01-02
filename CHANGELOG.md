@@ -6,6 +6,14 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- `rso_instance`: when the platform no longer knows the task that creates an
+  instance, the instance is taken over if it is there, and the apply fails if
+  not. The error then no longer says that it was created.
+- `rso_volume`: a disk of an instance with the same name is not taken for the
+  volume.
+
 ## 0.4.0 - 2027-01-01
 
 ### Added

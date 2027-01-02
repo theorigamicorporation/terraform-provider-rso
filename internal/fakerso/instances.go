@@ -24,6 +24,9 @@ type instanceExtras struct {
 	DiskTasks []*DiskTask
 	// DiskTaskError makes the disk changes queued from now on fail with it.
 	DiskTaskError string
+	// ForgetTasks answers for no task, as the platform does when its record is
+	// gone; LoseInstances accepts an instance and never makes it.
+	ForgetTasks, LoseInstances bool
 	// OtherHost holds the instances that run on another host than the rest.
 	OtherHost map[int64]bool
 	// Firewalls holds an instance's firewall once it was changed.

@@ -6,6 +6,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -178,12 +179,16 @@ func (r *instanceResource) Create(ctx context.Context, req resource.CreateReques
 	waitCtx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	progress, err := r.api.WaitForTask(waitCtx, taskID, 5*time.Second)
-	if err != nil {
+	// When the platform no longer knows the task, the instance may be there all
+	// the same: it is looked for by name, so that it is not left out of the state.
+	lost := errors.Is(err, platform.ErrTaskUnknown)
+	if err != nil && !lost {
 		apiError(&resp.Diagnostics, "create the instance", err)
 		return
 	}
+	err = nil
 	var vm *platform.Instance
-	if progress.Result != nil {
+	if progress != nil && progress.Result != nil {
 		var result struct {
 			VMID int64 `json:"vmid"`
 		}
@@ -193,6 +198,12 @@ func (r *instanceResource) Create(ctx context.Context, req resource.CreateReques
 	}
 	if vm == nil && err == nil {
 		vm, err = r.api.FindInstanceByName(ctx, plan.Name.ValueString())
+	}
+	if err == nil && vm == nil && lost {
+		resp.Diagnostics.AddError("Instance not created, as far as is known", fmt.Sprintf(
+			"The platform no longer knows the task %s that was to create the instance %q, and lists no such instance. "+
+				"Look in the console before the next apply: if the instance appears there, import it.", taskID, plan.Name.ValueString()))
+		return
 	}
 	if err != nil || vm == nil {
 		resp.Diagnostics.AddError("Instance created but not found",
